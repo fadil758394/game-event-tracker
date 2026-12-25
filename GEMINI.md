@@ -112,3 +112,11 @@ npm run lint     # Cek ESLint
 npm run build    # Verifikasi TypeScript & production build Next.js
 npm run start    # Jalankan production server
 ```
+
+---
+
+## 8. Alur Git & Deployment
+
+- **Langsung Commit & Push Setelah Verifikasi Lulus:** Setelah menyelesaikan perubahan kode dan memastikan verifikasi lulus (`npm run lint`, `npm run build`, serta pengujian UI/audit rules bila relevan), langsung lakukan `git add` (hanya file terkait), `git commit` dengan pesan yang jelas, dan `git push` ke branch aktif (`origin main`) tanpa menunggu konfirmasi tambahan — kecuali pengguna secara eksplisit meminta untuk menahan commit/push atau ada verifikasi yang gagal.
+- Jangan pernah meng-commit file rahasia (`.env.local`, service account JSON, token, dll.).
+
