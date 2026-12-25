@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
-import { GameDailyAccountStatus } from '@/types/event';
+import {
+  GameDailyAccountStatus,
+  GameProfileCharacter,
+  GameProfileData,
+  GameProfileStat,
+} from '@/types/event';
 
 const SKPORT_APP_CODE = '6eb76d4e13aa36e6';
 const USER_AGENT =
@@ -26,26 +31,67 @@ interface SkportBindingResponse {
   };
 }
 
+export interface SkportEnumValue {
+  key?: string;
+  value?: string;
+}
+
+export interface SkportCharEntry {
+  id?: string;
+  level?: number | string;
+  evolvePhase?: number | string;
+  potentialLevel?: number | string;
+  charData?: {
+    id?: string;
+    name?: string;
+    avatarSqUrl?: string;
+    avatarRtUrl?: string;
+    rarity?: SkportEnumValue | number | string;
+    profession?: SkportEnumValue | string;
+    property?: SkportEnumValue | string;
+  };
+}
+
+export interface SkportCardDetail {
+  base?: {
+    roleId?: string;
+    name?: string;
+    serverName?: string;
+    level?: number | string;
+    worldLevel?: number | string;
+    avatarUrl?: string;
+    charNum?: number | string;
+    weaponNum?: number | string;
+    docNum?: number | string;
+    createTime?: number | string;
+    mainMission?: {
+      description?: string;
+    };
+  };
+  dungeon?: {
+    curStamina?: number | string;
+    maxStamina?: number | string;
+    maxTs?: number | string;
+  };
+  dailyMission?: {
+    dailyActivation?: number | string;
+    maxDailyActivation?: number | string;
+  };
+  achieve?: {
+    count?: number | string;
+  };
+  bpSystem?: {
+    curLevel?: number | string;
+    maxLevel?: number | string;
+  };
+  chars?: SkportCharEntry[];
+}
+
 interface SkportCardDetailResponse {
   code?: number;
   message?: string;
   data?: {
-    detail?: {
-      base?: {
-        roleId?: string;
-        name?: string;
-        serverName?: string;
-      };
-      dungeon?: {
-        curStamina?: number | string;
-        maxStamina?: number | string;
-        maxTs?: number | string;
-      };
-      dailyMission?: {
-        dailyActivation?: number | string;
-        maxDailyActivation?: number | string;
-      };
-    };
+    detail?: SkportCardDetail;
   };
 }
 
@@ -326,3 +372,175 @@ export async function fetchEndfieldStatus(
     };
   }
 }
+
+function parseSkportRarity(raw: SkportEnumValue | number | string | undefined): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  const text =
+    typeof raw === 'string'
+      ? raw
+      : typeof raw === 'object' && raw
+        ? raw.value || raw.key || ''
+        : '';
+  const match = text.match(/(\d+)/);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 4;
+}
+
+function parseSkportEnumText(raw: SkportEnumValue | string | undefined): string | undefined {
+  if (typeof raw === 'string') return raw.trim() || undefined;
+  if (typeof raw === 'object' && raw) {
+    return (raw.value || raw.key || '').trim() || undefined;
+  }
+  return undefined;
+}
+
+export function normalizeEndfieldProfile(params: {
+  detail: SkportCardDetail;
+  role?: {
+    roleId: string;
+    serverId: string;
+    nickname?: string;
+    serverName?: string;
+  };
+  nowMs: number;
+}): GameProfileData {
+  const { detail, role, nowMs } = params;
+  const base = detail.base;
+
+  const parsedLevel = Number(base?.level);
+  const parsedWorldLevel = Number(base?.worldLevel);
+  const charsRaw = Array.isArray(detail.chars) ? detail.chars : [];
+
+  const charCount = Number(base?.charNum ?? charsRaw.length);
+  const weaponCount = Number(base?.weaponNum);
+  const achieveCount = Number(detail.achieve?.count);
+  const docCount = Number(base?.docNum);
+  const bpCur = Number(detail.bpSystem?.curLevel);
+  const bpMax = Number(detail.bpSystem?.maxLevel);
+
+  const stats: GameProfileStat[] = [];
+  if (Number.isFinite(charCount) && charCount >= 0) {
+    stats.push({ label: 'Operator', value: String(charCount) });
+  }
+  if (Number.isFinite(weaponCount) && weaponCount >= 0) {
+    stats.push({ label: 'Weapon', value: String(weaponCount) });
+  }
+  if (Number.isFinite(achieveCount) && achieveCount >= 0) {
+    stats.push({ label: 'Glory Road', value: achieveCount.toLocaleString('id-ID') });
+  }
+  if (Number.isFinite(bpCur) && bpCur > 0) {
+    stats.push({
+      label: 'Battle Pass',
+      value: Number.isFinite(bpMax) && bpMax > 0 ? `Lv.${bpCur}/${bpMax}` : `Lv.${bpCur}`,
+    });
+  } else if (Number.isFinite(docCount) && docCount >= 0) {
+    stats.push({ label: 'Dokumen', value: docCount.toLocaleString('id-ID') });
+  }
+
+  const characters: GameProfileCharacter[] = charsRaw
+    .filter((entry) => Boolean(entry?.charData?.name))
+    .map((entry) => {
+      const cd = entry.charData!;
+      const level = Number(entry.level ?? 1);
+      const potential = Number(entry.potentialLevel ?? 0);
+      return {
+        id: String(cd.id || entry.id || cd.name),
+        name: String(cd.name),
+        level: Number.isFinite(level) ? level : 1,
+        rarity: parseSkportRarity(cd.rarity),
+        element: parseSkportEnumText(cd.profession) || parseSkportEnumText(cd.property),
+        rank: Number.isFinite(potential) ? potential : 0,
+        rankPrefix: 'P' as const,
+        iconUrl: cd.avatarSqUrl || cd.avatarRtUrl || undefined,
+      };
+    })
+    .sort((a, b) => {
+      if (b.rarity !== a.rarity) return b.rarity - a.rarity;
+      if (b.level !== a.level) return b.level - a.level;
+      const rankDiff = (b.rank ?? 0) - (a.rank ?? 0);
+      if (rankDiff !== 0) return rankDiff;
+      return a.name.localeCompare(b.name);
+    })
+    .slice(0, 24);
+
+  return {
+    gameId: 'endfield',
+    status: 'ok',
+    uid: base?.roleId || role?.roleId,
+    nickname: base?.name || role?.nickname,
+    serverName: base?.serverName || role?.serverName,
+    level: Number.isFinite(parsedLevel) && parsedLevel > 0 ? parsedLevel : undefined,
+    levelLabel: 'Auth Lv.',
+    worldLevel:
+      Number.isFinite(parsedWorldLevel) && parsedWorldLevel > 0
+        ? parsedWorldLevel
+        : undefined,
+    avatarUrl: base?.avatarUrl || undefined,
+    stats: stats.slice(0, 4),
+    characters,
+    totalCharacters:
+      Number.isFinite(charCount) && charCount > 0 ? charCount : characters.length || undefined,
+    fetchedAt: nowMs,
+  };
+}
+
+/**
+ * Mengambil profil in-game & daftar operator Arknights: Endfield dari SKPORT API.
+ */
+export async function fetchEndfieldProfile(nowMs: number): Promise<GameProfileData> {
+  const rawToken = process.env.SKPORT_ACCOUNT_TOKEN?.trim();
+  if (!rawToken) {
+    return {
+      gameId: 'endfield',
+      status: 'unconfigured',
+      stats: [],
+      characters: [],
+      fetchedAt: nowMs,
+    };
+  }
+
+  try {
+    const accountToken = normalizeAccountToken(rawToken);
+    const { cred, salt } = await authenticateSkport(accountToken);
+    const role = await resolveEndfieldRole(cred, salt);
+
+    const path = '/api/v1/game/endfield/card/detail';
+    const query = `roleId=${encodeURIComponent(role.roleId)}&serverId=${encodeURIComponent(role.serverId)}`;
+    const res = await fetch(`https://zonai.skport.com${path}?${query}`, {
+      headers: createV2SignedHeaders(path, query, cred, salt, {
+        'sk-game-role': `3_${role.roleId}_${role.serverId}`,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!res.ok) {
+      throw new Error(`SKPORT card/detail HTTP ${res.status}`);
+    }
+
+    const json = (await res.json()) as SkportCardDetailResponse;
+    const detail = json.data?.detail;
+    if (json.code !== 0 || !detail) {
+      throw new Error(
+        `SKPORT error (${json.code ?? 'unknown'}): ${json.message || 'Gagal membaca profil Endfield.'}`
+      );
+    }
+
+    return normalizeEndfieldProfile({ detail, role, nowMs });
+  } catch (err) {
+    return {
+      gameId: 'endfield',
+      status: 'error',
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengambil profil Endfield dari SKPORT.',
+      stats: [],
+      characters: [],
+      fetchedAt: nowMs,
+    };
+  }
+}
+

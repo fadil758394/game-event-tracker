@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Settings2,
   ShieldAlert,
+  UserCircle2,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { PwaInstallButton } from '@/components/PwaInstallButton';
@@ -30,6 +31,7 @@ interface HeaderProps {
   onSignOut: () => void;
   scraperStatuses: Record<GameId, ScraperStatus | null>;
   onOpenScraperStatus: () => void;
+  onOpenProfile: () => void;
   onOpenSettings: () => void;
   onAddClick: () => void;
   onSeedDummy: () => void;
@@ -46,6 +48,7 @@ export function Header({
   onSignOut,
   scraperStatuses,
   onOpenScraperStatus,
+  onOpenProfile,
   onOpenSettings,
   onAddClick,
   onSeedDummy,
@@ -172,6 +175,17 @@ export function Header({
               </button>
             )
           )}
+
+          <button
+            id="btn-open-profile"
+            type="button"
+            onClick={onOpenProfile}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-200 transition hover:border-sky-400/50 hover:bg-sky-500/20 hover:text-white"
+            title="Lompat ke panel Profil In-Game (Genshin, HSR, Endfield, Silver Palace)"
+          >
+            <UserCircle2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Profil</span>
+          </button>
 
           <button
             id="btn-open-settings"

@@ -176,6 +176,58 @@ export interface DailySyncResponse {
   games: Record<GameId, GameDailyAccountStatus>;
 }
 
+export interface GameProfileStat {
+  label: string;
+  value: string;
+}
+
+export interface GameProfileCharacter {
+  id: string;
+  name: string;
+  level: number;
+  rarity: number;
+  element?: string;
+  rank?: number;
+  rankPrefix?: 'C' | 'E' | 'P';
+  iconUrl?: string;
+}
+
+export interface GameProfileData {
+  gameId: GameId;
+  status: GameSyncStatus;
+  errorMessage?: string;
+  detailWarning?: string;
+  nickname?: string;
+  uid?: string;
+  serverName?: string;
+  level?: number;
+  levelLabel?: string;
+  worldLevel?: number;
+  avatarUrl?: string;
+  bannerUrl?: string;
+  stats: GameProfileStat[];
+  characters: GameProfileCharacter[];
+  totalCharacters?: number;
+  fetchedAt: number;
+}
+
+export interface GameProfilesResponse {
+  /** UTC epoch milliseconds */
+  syncedAt: number;
+  cached: boolean;
+  /** UTC epoch milliseconds */
+  nextAllowedSyncAt: number;
+  profiles: Record<GameId, GameProfileData>;
+}
+
+export interface ManualGameProfile {
+  nickname: string;
+  uid: string;
+  serverName: string;
+  level: string;
+  note?: string;
+}
+
 export interface RedeemCode {
   id: string;
   gameId: GameId;

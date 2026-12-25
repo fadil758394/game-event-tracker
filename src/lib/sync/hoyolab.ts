@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
-import { GameDailyAccountStatus } from '@/types/event';
+import {
+  GameDailyAccountStatus,
+  GameProfileCharacter,
+  GameProfileData,
+  GameProfileStat,
+} from '@/types/event';
 
 const HOYOLAB_OS_SALT = '6s25p5ox5y14umn1p61aqyyvbvvl3lrt';
 const USER_AGENT =
@@ -11,12 +16,72 @@ interface HoYoApiEnvelope<T> {
   data?: T;
 }
 
-interface GameRecordCardItem {
+export interface GameRecordCardItem {
   game_id?: number;
   game_role_id?: string;
   nickname?: string;
   region?: string;
   region_name?: string;
+  level?: number;
+  background_image?: string;
+  logo?: string;
+  data?: Array<{
+    name?: string;
+    value?: string | number;
+  }>;
+}
+
+export interface GenshinIndexData {
+  role?: {
+    nickname?: string;
+    region?: string;
+    level?: number;
+    game_head_icon?: string;
+  };
+  stats?: {
+    active_day_number?: number;
+    achievement_number?: number;
+    avatar_number?: number;
+    spiral_abyss?: string;
+    theater_act_idx?: number;
+    theater_star?: number;
+  };
+  avatars?: Array<{
+    id?: number;
+    name?: string;
+    element?: string;
+    level?: number;
+    rarity?: number;
+    actived_constellation_num?: number;
+    icon?: string;
+    image?: string;
+  }>;
+}
+
+export interface HsrIndexData {
+  cur_head_icon_url?: string;
+  phone_background_image_url?: string;
+  role?: {
+    nickname?: string;
+    level?: number;
+    region?: string;
+  };
+  stats?: {
+    active_days?: number;
+    avatar_num?: number;
+    achievement_num?: number;
+    chest_num?: number;
+    abyss_process?: string;
+  };
+  avatar_list?: Array<{
+    id?: number;
+    name?: string;
+    element?: string;
+    level?: number;
+    rarity?: number;
+    rank?: number;
+    icon?: string;
+  }>;
 }
 
 interface GenshinDailyNoteData {
@@ -393,3 +458,355 @@ export async function fetchHoYoLabStatuses(nowMs: number): Promise<{
           },
   };
 }
+
+export function sortFeaturedCharacters(
+  characters: GameProfileCharacter[],
+  limit = 24
+): GameProfileCharacter[] {
+  return [...characters]
+    .sort((a, b) => {
+      if (b.rarity !== a.rarity) return b.rarity - a.rarity;
+      if (b.level !== a.level) return b.level - a.level;
+      const rankDiff = (b.rank ?? 0) - (a.rank ?? 0);
+      if (rankDiff !== 0) return rankDiff;
+      return a.name.localeCompare(b.name);
+    })
+    .slice(0, limit);
+}
+
+function mapCardSummaryStats(role: GameRecordCardItem | undefined): GameProfileStat[] {
+  if (!Array.isArray(role?.data)) return [];
+  return role.data
+    .filter((item) => item?.name && item.value !== undefined && item.value !== '')
+    .slice(0, 4)
+    .map((item) => ({
+      label: String(item.name),
+      value: String(item.value),
+    }));
+}
+
+export function normalizeGenshinProfile(params: {
+  uid: string;
+  role?: GameRecordCardItem;
+  indexData?: GenshinIndexData;
+  detailWarning?: string;
+  nowMs: number;
+}): GameProfileData {
+  const { uid, role, indexData, detailWarning, nowMs } = params;
+  const stats: GameProfileStat[] = [];
+
+  if (indexData?.stats) {
+    const s = indexData.stats;
+    if (typeof s.active_day_number === 'number') {
+      stats.push({ label: 'Hari Aktif', value: s.active_day_number.toLocaleString('id-ID') });
+    }
+    if (typeof s.avatar_number === 'number') {
+      stats.push({ label: 'Karakter', value: String(s.avatar_number) });
+    }
+    if (typeof s.achievement_number === 'number') {
+      stats.push({ label: 'Achievement', value: s.achievement_number.toLocaleString('id-ID') });
+    }
+    if (s.spiral_abyss) {
+      stats.push({ label: 'Spiral Abyss', value: s.spiral_abyss });
+    } else if (typeof s.theater_act_idx === 'number' && s.theater_act_idx > 0) {
+      stats.push({ label: 'Theater', value: `Act ${s.theater_act_idx}` });
+    }
+  }
+
+  const finalStats = stats.length > 0 ? stats : mapCardSummaryStats(role);
+
+  const rawAvatars = Array.isArray(indexData?.avatars) ? indexData.avatars : [];
+  const mappedChars: GameProfileCharacter[] = rawAvatars
+    .filter((a) => Boolean(a?.name))
+    .map((a) => {
+      const rawRarity = Number(a.rarity ?? 4);
+      // Aloy di API HoYoLAB memiliki rarity 105
+      const normalizedRarity = rawRarity >= 100 ? 5 : rawRarity;
+      return {
+        id: String(a.id ?? a.name),
+        name: String(a.name),
+        level: Number(a.level ?? 1),
+        rarity: normalizedRarity,
+        element: a.element ? String(a.element) : undefined,
+        rank: typeof a.actived_constellation_num === 'number' ? a.actived_constellation_num : 0,
+        rankPrefix: 'C' as const,
+        iconUrl: a.icon || a.image || undefined,
+      };
+    });
+
+  const level = indexData?.role?.level ?? role?.level;
+
+  return {
+    gameId: 'genshin',
+    status: 'ok',
+    detailWarning,
+    nickname: indexData?.role?.nickname || role?.nickname,
+    uid,
+    serverName: role?.region_name || indexData?.role?.region,
+    level: typeof level === 'number' ? level : undefined,
+    levelLabel: 'AR',
+    avatarUrl: indexData?.role?.game_head_icon || role?.logo || undefined,
+    bannerUrl: role?.background_image || undefined,
+    stats: finalStats,
+    characters: sortFeaturedCharacters(mappedChars, 24),
+    totalCharacters:
+      typeof indexData?.stats?.avatar_number === 'number'
+        ? indexData.stats.avatar_number
+        : mappedChars.length || undefined,
+    fetchedAt: nowMs,
+  };
+}
+
+export function normalizeHsrProfile(params: {
+  uid: string;
+  role?: GameRecordCardItem;
+  indexData?: HsrIndexData;
+  detailWarning?: string;
+  nowMs: number;
+}): GameProfileData {
+  const { uid, role, indexData, detailWarning, nowMs } = params;
+  const stats: GameProfileStat[] = [];
+
+  if (indexData?.stats) {
+    const s = indexData.stats;
+    if (typeof s.active_days === 'number') {
+      stats.push({ label: 'Hari Aktif', value: s.active_days.toLocaleString('id-ID') });
+    }
+    if (typeof s.avatar_num === 'number') {
+      stats.push({ label: 'Karakter', value: String(s.avatar_num) });
+    }
+    if (typeof s.achievement_num === 'number') {
+      stats.push({ label: 'Achievement', value: s.achievement_num.toLocaleString('id-ID') });
+    }
+    if (s.abyss_process && s.abyss_process.trim()) {
+      stats.push({ label: 'Endgame', value: s.abyss_process.trim() });
+    } else if (typeof s.chest_num === 'number') {
+      stats.push({ label: 'Treasures', value: s.chest_num.toLocaleString('id-ID') });
+    }
+  }
+
+  const finalStats = stats.length > 0 ? stats : mapCardSummaryStats(role);
+
+  const rawAvatars = Array.isArray(indexData?.avatar_list) ? indexData.avatar_list : [];
+  const mappedChars: GameProfileCharacter[] = rawAvatars
+    .filter((a) => Boolean(a?.name))
+    .map((a) => ({
+      id: String(a.id ?? a.name),
+      name: String(a.name),
+      level: Number(a.level ?? 1),
+      rarity: Number(a.rarity ?? 4),
+      element: a.element ? String(a.element) : undefined,
+      rank: typeof a.rank === 'number' ? a.rank : 0,
+      rankPrefix: 'E' as const,
+      iconUrl: a.icon || undefined,
+    }));
+
+  const level = role?.level ?? indexData?.role?.level;
+
+  return {
+    gameId: 'hsr',
+    status: 'ok',
+    detailWarning,
+    nickname: role?.nickname || indexData?.role?.nickname,
+    uid,
+    serverName: role?.region_name || indexData?.role?.region,
+    level: typeof level === 'number' ? level : undefined,
+    levelLabel: 'TB Lv.',
+    avatarUrl: indexData?.cur_head_icon_url || role?.logo || undefined,
+    bannerUrl: indexData?.phone_background_image_url || role?.background_image || undefined,
+    stats: finalStats,
+    characters: sortFeaturedCharacters(mappedChars, 24),
+    totalCharacters:
+      typeof indexData?.stats?.avatar_num === 'number'
+        ? indexData.stats.avatar_num
+        : mappedChars.length || undefined,
+    fetchedAt: nowMs,
+  };
+}
+
+async function fetchGenshinProfile(
+  cookie: string,
+  role: GameRecordCardItem | undefined,
+  nowMs: number
+): Promise<GameProfileData> {
+  const overrideUid = process.env.HOYOLAB_GENSHIN_UID?.trim();
+  const uid = overrideUid || role?.game_role_id?.trim();
+  const region =
+    (overrideUid ? inferGenshinRegion(overrideUid) : role?.region?.trim()) ||
+    (uid ? inferGenshinRegion(uid) : 'os_asia');
+
+  if (!uid) {
+    return {
+      gameId: 'genshin',
+      status: 'error',
+      errorMessage:
+        'UID Genshin tidak terdeteksi dari cookie. Isi HOYOLAB_GENSHIN_UID atau cek cookie HoYoLAB.',
+      stats: [],
+      characters: [],
+      fetchedAt: nowMs,
+    };
+  }
+
+  let indexData: GenshinIndexData | undefined;
+  let detailWarning: string | undefined;
+
+  try {
+    const url = `https://bbs-api-os.hoyolab.com/game_record/genshin/api/index?server=${encodeURIComponent(region)}&role_id=${encodeURIComponent(uid)}`;
+    const envelope = await hoyoGet<GenshinIndexData>(url, cookie);
+    if (envelope.retcode === 0 && envelope.data) {
+      indexData = envelope.data;
+    } else {
+      detailWarning = formatHoYoError(envelope.retcode, envelope.message);
+    }
+  } catch (err) {
+    detailWarning =
+      err instanceof Error ? err.message : 'Gagal memuat daftar karakter Genshin.';
+  }
+
+  if (!indexData && !role) {
+    return {
+      gameId: 'genshin',
+      status: 'error',
+      uid,
+      errorMessage: detailWarning || 'Gagal memuat profil Genshin dari HoYoLAB.',
+      stats: [],
+      characters: [],
+      fetchedAt: nowMs,
+    };
+  }
+
+  return normalizeGenshinProfile({
+    uid,
+    role,
+    indexData,
+    detailWarning,
+    nowMs,
+  });
+}
+
+async function fetchHsrProfile(
+  cookie: string,
+  role: GameRecordCardItem | undefined,
+  nowMs: number
+): Promise<GameProfileData> {
+  const overrideUid = process.env.HOYOLAB_HSR_UID?.trim();
+  const uid = overrideUid || role?.game_role_id?.trim();
+  const region =
+    (overrideUid ? inferHsrRegion(overrideUid) : role?.region?.trim()) ||
+    (uid ? inferHsrRegion(uid) : 'prod_official_asia');
+
+  if (!uid) {
+    return {
+      gameId: 'hsr',
+      status: 'error',
+      errorMessage:
+        'UID Honkai: Star Rail tidak terdeteksi dari cookie. Isi HOYOLAB_HSR_UID atau cek cookie HoYoLAB.',
+      stats: [],
+      characters: [],
+      fetchedAt: nowMs,
+    };
+  }
+
+  let indexData: HsrIndexData | undefined;
+  let detailWarning: string | undefined;
+
+  try {
+    const url = `https://bbs-api-os.hoyolab.com/game_record/hkrpg/api/index?server=${encodeURIComponent(region)}&role_id=${encodeURIComponent(uid)}`;
+    const envelope = await hoyoGet<HsrIndexData>(url, cookie);
+    if (envelope.retcode === 0 && envelope.data) {
+      indexData = envelope.data;
+    } else {
+      detailWarning = formatHoYoError(envelope.retcode, envelope.message);
+    }
+  } catch (err) {
+    detailWarning =
+      err instanceof Error ? err.message : 'Gagal memuat daftar karakter HSR.';
+  }
+
+  if (!indexData && !role) {
+    return {
+      gameId: 'hsr',
+      status: 'error',
+      uid,
+      errorMessage: detailWarning || 'Gagal memuat profil HSR dari HoYoLAB.',
+      stats: [],
+      characters: [],
+      fetchedAt: nowMs,
+    };
+  }
+
+  return normalizeHsrProfile({
+    uid,
+    role,
+    indexData,
+    detailWarning,
+    nowMs,
+  });
+}
+
+/**
+ * Mengambil profil in-game (kartu akun + karakter unggulan) Genshin Impact & Honkai: Star Rail dari HoYoLAB.
+ */
+export async function fetchHoYoLabProfiles(nowMs: number): Promise<{
+  genshin: GameProfileData;
+  hsr: GameProfileData;
+}> {
+  const cookie = process.env.HOYOLAB_COOKIE?.trim();
+  if (!cookie) {
+    return {
+      genshin: {
+        gameId: 'genshin',
+        status: 'unconfigured',
+        stats: [],
+        characters: [],
+        fetchedAt: nowMs,
+      },
+      hsr: {
+        gameId: 'hsr',
+        status: 'unconfigured',
+        stats: [],
+        characters: [],
+        fetchedAt: nowMs,
+      },
+    };
+  }
+
+  const roles = await discoverGameRoles(cookie);
+
+  const [genshinRes, hsrRes] = await Promise.allSettled([
+    fetchGenshinProfile(cookie, roles.genshin, nowMs),
+    fetchHsrProfile(cookie, roles.hsr, nowMs),
+  ]);
+
+  return {
+    genshin:
+      genshinRes.status === 'fulfilled'
+        ? genshinRes.value
+        : {
+            gameId: 'genshin',
+            status: 'error',
+            errorMessage:
+              genshinRes.reason instanceof Error
+                ? genshinRes.reason.message
+                : 'Gagal menghubungi HoYoLAB (Genshin).',
+            stats: [],
+            characters: [],
+            fetchedAt: nowMs,
+          },
+    hsr:
+      hsrRes.status === 'fulfilled'
+        ? hsrRes.value
+        : {
+            gameId: 'hsr',
+            status: 'error',
+            errorMessage:
+              hsrRes.reason instanceof Error
+                ? hsrRes.reason.message
+                : 'Gagal menghubungi HoYoLAB (HSR).',
+            stats: [],
+            characters: [],
+            fetchedAt: nowMs,
+          },
+  };
+}
+

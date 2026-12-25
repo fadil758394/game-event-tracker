@@ -28,6 +28,11 @@ import {
   isDomainOpenToday,
 } from '../src/lib/prefarm';
 import { calculatePullStats } from '../src/lib/pullStats';
+import {
+  normalizeGenshinProfile,
+  normalizeHsrProfile,
+} from '../src/lib/sync/hoyolab';
+import { normalizeEndfieldProfile } from '../src/lib/sync/skport';
 import { GachaPlan, GameEvent, PullHistoryEntry } from '../src/types/event';
 
 test('time.ts: WIB datetime-local round-trip conversion', () => {
@@ -273,4 +278,157 @@ test('pullStats.ts: average pity, earliest pity, and 50/50 win rate', () => {
   assert.equal(stats.fiftyFiftyLosses, 1);
   assert.equal(stats.fiftyFiftyWinRate, 50);
 });
+
+test('hoyolab.ts: normalizeGenshinProfile parses stats, sorts featured characters, and falls back gracefully', () => {
+  const now = Date.UTC(2026, 6, 1, 12, 0, 0);
+  const full = normalizeGenshinProfile({
+    uid: '800123456',
+    role: {
+      game_id: 2,
+      game_role_id: '800123456',
+      nickname: 'Aether',
+      region_name: 'Asia Server',
+      level: 60,
+    },
+    indexData: {
+      role: { nickname: 'Aether', level: 60, game_head_icon: 'https://example.com/icon.png' },
+      stats: {
+        active_day_number: 950,
+        avatar_number: 64,
+        achievement_number: 1120,
+        spiral_abyss: '12-3',
+      },
+      avatars: [
+        { id: 1, name: 'Bennett', level: 90, rarity: 4, element: 'Pyro', actived_constellation_num: 6 },
+        { id: 2, name: 'Furina', level: 90, rarity: 5, element: 'Hydro', actived_constellation_num: 2 },
+        { id: 3, name: 'Aloy', level: 70, rarity: 105, element: 'Cryo', actived_constellation_num: 0 },
+      ],
+    },
+    nowMs: now,
+  });
+
+  assert.equal(full.status, 'ok');
+  assert.equal(full.levelLabel, 'AR');
+  assert.equal(full.level, 60);
+  assert.equal(full.stats.length, 4);
+  assert.equal(full.characters[0]?.name, 'Furina');
+  assert.equal(full.characters[0]?.rankPrefix, 'C');
+  assert.equal(full.characters[0]?.rank, 2);
+  assert.equal(full.characters[1]?.name, 'Aloy');
+  assert.equal(full.characters[1]?.rarity, 5);
+  assert.equal(full.characters[2]?.name, 'Bennett');
+
+  // Fallback saat Battle Chronicle index gagal (hanya card summary)
+  const fallback = normalizeGenshinProfile({
+    uid: '800123456',
+    role: {
+      game_id: 2,
+      game_role_id: '800123456',
+      nickname: 'Aether',
+      region_name: 'Asia Server',
+      level: 60,
+      data: [
+        { name: 'Days Active', value: '950' },
+        { name: 'Characters', value: '64' },
+      ],
+    },
+    detailWarning: 'CAPTCHA',
+    nowMs: now,
+  });
+  assert.equal(fallback.status, 'ok');
+  assert.equal(fallback.detailWarning, 'CAPTCHA');
+  assert.equal(fallback.stats.length, 2);
+  assert.equal(fallback.characters.length, 0);
+});
+
+test('hoyolab.ts: normalizeHsrProfile parses HSR stats and eidolon ranks', () => {
+  const now = Date.UTC(2026, 6, 1, 12, 0, 0);
+  const profile = normalizeHsrProfile({
+    uid: '801234567',
+    role: {
+      game_id: 6,
+      game_role_id: '801234567',
+      nickname: 'Trailblazer',
+      region_name: 'Asia',
+      level: 70,
+    },
+    indexData: {
+      cur_head_icon_url: 'https://example.com/hsr.png',
+      stats: {
+        active_days: 500,
+        avatar_num: 48,
+        achievement_num: 820,
+        abyss_process: '12/12',
+      },
+      avatar_list: [
+        { id: 1001, name: 'Acheron', level: 80, rarity: 5, element: 'Lightning', rank: 2 },
+        { id: 1002, name: 'Gallagher', level: 80, rarity: 4, element: 'Fire', rank: 6 },
+      ],
+    },
+    nowMs: now,
+  });
+
+  assert.equal(profile.status, 'ok');
+  assert.equal(profile.levelLabel, 'TB Lv.');
+  assert.equal(profile.level, 70);
+  assert.equal(profile.characters[0]?.name, 'Acheron');
+  assert.equal(profile.characters[0]?.rankPrefix, 'E');
+  assert.equal(profile.characters[0]?.rank, 2);
+});
+
+test('skport.ts: normalizeEndfieldProfile parses authority level, world level, and operators', () => {
+  const now = Date.UTC(2026, 6, 1, 12, 0, 0);
+  const profile = normalizeEndfieldProfile({
+    detail: {
+      base: {
+        roleId: 'EF90001',
+        name: 'Endministrator',
+        serverName: 'Asia',
+        level: 45,
+        worldLevel: 5,
+        avatarUrl: 'https://example.com/ef.png',
+        charNum: 18,
+        weaponNum: 25,
+      },
+      achieve: { count: 142 },
+      bpSystem: { curLevel: 42, maxLevel: 50 },
+      chars: [
+        {
+          id: 'c1',
+          level: 70,
+          potentialLevel: 1,
+          charData: {
+            id: 'op_1',
+            name: 'Perlica',
+            rarity: { key: 'rarity_5', value: '5' },
+            profession: { value: 'Caster' },
+          },
+        },
+        {
+          id: 'c2',
+          level: 80,
+          potentialLevel: 2,
+          charData: {
+            id: 'op_2',
+            name: 'Laevatain',
+            rarity: { key: 'rarity_6', value: '6' },
+            profession: { value: 'Striker' },
+          },
+        },
+      ],
+    },
+    nowMs: now,
+  });
+
+  assert.equal(profile.status, 'ok');
+  assert.equal(profile.levelLabel, 'Auth Lv.');
+  assert.equal(profile.level, 45);
+  assert.equal(profile.worldLevel, 5);
+  assert.equal(profile.stats.length, 4);
+  assert.equal(profile.characters[0]?.name, 'Laevatain');
+  assert.equal(profile.characters[0]?.rarity, 6);
+  assert.equal(profile.characters[0]?.rankPrefix, 'P');
+  assert.equal(profile.characters[0]?.rank, 2);
+});
+
 

@@ -19,6 +19,7 @@ import { EventDetailModal } from '@/components/EventDetailModal';
 import { EventFormModal } from '@/components/EventFormModal';
 import { FilterBar } from '@/components/FilterBar';
 import { GachaPlannerPanel } from '@/components/GachaPlannerPanel';
+import { GameProfilePanel } from '@/components/GameProfilePanel';
 import { Header } from '@/components/Header';
 import { HiddenEventsModal } from '@/components/HiddenEventsModal';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
@@ -44,6 +45,7 @@ import { useDailySync } from '@/hooks/useDailySync';
 import { useEndgameTracker } from '@/hooks/useEndgameTracker';
 import { useEvents } from '@/hooks/useEvents';
 import { useGachaPlans } from '@/hooks/useGachaPlans';
+import { useGameProfiles } from '@/hooks/useGameProfiles';
 import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
 import { usePrefarmPlans } from '@/hooks/usePrefarmPlans';
 import { usePullHistory } from '@/hooks/usePullHistory';
@@ -141,6 +143,19 @@ export default function HomePage() {
     },
   });
   const {
+    profilesData,
+    loadingProfiles,
+    profilesError,
+    canFetchProfiles,
+    refreshProfiles,
+    manualProfiles,
+    saveManualProfile,
+    clearManualProfile,
+  } = useGameProfiles({
+    user,
+    canSyncCloud,
+  });
+  const {
     posts: pinnedXPosts,
     error: pinnedXError,
     addPinnedPost,
@@ -195,12 +210,25 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showCompleted, setShowCompleted] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<DashboardTab>('all');
+  const [profilePanelExpanded, setProfilePanelExpanded] = useState<boolean>(true);
   const [detailEventId, setDetailEventId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState<boolean>(false);
   const [editingEvent, setEditingEvent] = useState<GameEvent | null>(null);
   const [scraperModalOpen, setScraperModalOpen] = useState<boolean>(false);
   const [hiddenModalOpen, setHiddenModalOpen] = useState<boolean>(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
+
+  const handleJumpToProfile = useCallback(() => {
+    setProfilePanelExpanded(true);
+    setActiveTab((prev) =>
+      prev === 'all' || prev === 'overview' ? prev : 'overview'
+    );
+    setTimeout(() => {
+      document
+        .getElementById('game-profile-panel')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }, []);
 
   const {
     permission: alertPermission,
@@ -748,6 +776,7 @@ export default function HomePage() {
         onSignOut={signOutUser}
         scraperStatuses={scraperStatuses}
         onOpenScraperStatus={() => setScraperModalOpen(true)}
+        onOpenProfile={handleJumpToProfile}
         onOpenSettings={() => setSettingsModalOpen(true)}
         onAddClick={handleOpenAdd}
         onSeedDummy={seedDummyData}
@@ -924,6 +953,21 @@ export default function HomePage() {
                   customLinks={customQuickLinks}
                   onAddCustomLink={handleAddCustomQuickLink}
                   onRemoveCustomLink={handleRemoveCustomQuickLink}
+                />
+
+                <GameProfilePanel
+                  now={now}
+                  selectedGames={selectedGames}
+                  expanded={profilePanelExpanded}
+                  onToggleExpanded={() => setProfilePanelExpanded((v) => !v)}
+                  profilesData={profilesData}
+                  loading={loadingProfiles}
+                  error={profilesError}
+                  canFetch={canFetchProfiles}
+                  onRefresh={refreshProfiles}
+                  manualProfiles={manualProfiles}
+                  onSaveManualProfile={saveManualProfile}
+                  onClearManualProfile={clearManualProfile}
                 />
 
                 <DailyResetPanel
