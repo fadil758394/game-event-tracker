@@ -1,6 +1,7 @@
 'use client';
 
 import { CalendarClock, Cloud, Database, Plus, RotateCcw } from 'lucide-react';
+import { PwaInstallButton } from '@/components/PwaInstallButton';
 import { formatWibClock } from '@/lib/time';
 
 interface HeaderProps {
@@ -61,6 +62,8 @@ export function Header({
         </div>
 
         <div className="flex items-center gap-2">
+          <PwaInstallButton />
+
           <button
             id="btn-reset-dummy"
             type="button"
