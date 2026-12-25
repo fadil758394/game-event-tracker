@@ -1,0 +1,499 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CalendarRange,
+  Check,
+  Crosshair,
+  GanttChart,
+  List,
+} from 'lucide-react';
+import { CATEGORY_LABELS, GAME_ORDER, GAMES } from '@/lib/games';
+import {
+  DAY_MS,
+  formatWibDateTime,
+  formatWibShortDate,
+  formatWibWeekday,
+  getCountdown,
+  getWibDayStartMs,
+} from '@/lib/time';
+import { GameEvent, GameId } from '@/types/event';
+
+interface TimelineGanttProps {
+  events: GameEvent[];
+  selectedGames: GameId[];
+  now: number;
+  onSelectEvent: (event: GameEvent) => void;
+  onToggleComplete: (event: GameEvent) => void;
+}
+
+const PAST_DAYS = 3;
+const DAY_WIDTH_PX = 56;
+const BAR_HEIGHT_PX = 34;
+const BAR_GAP_PX = 8;
+
+/**
+ * Mengelompokkan event dalam satu game ke beberapa baris (lane)
+ * agar bar yang waktunya tumpang tindih tersusun rapi tanpa saling menimpa.
+ */
+function packIntoLanes(gameEvents: GameEvent[]): GameEvent[][] {
+  const sorted = [...gameEvents].sort((a, b) => a.startTime - b.startTime);
+  const lanes: GameEvent[][] = [];
+
+  for (const ev of sorted) {
+    let placed = false;
+    for (const lane of lanes) {
+      const last = lane[lane.length - 1];
+      if (last.endTime <= ev.startTime) {
+        lane.push(ev);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      lanes.push([ev]);
+    }
+  }
+
+  return lanes;
+}
+
+export function TimelineGantt({
+  events,
+  selectedGames,
+  now,
+  onSelectEvent,
+  onToggleComplete,
+}: TimelineGanttProps) {
+  const [futureDays, setFutureDays] = useState<14 | 21 | 30>(21);
+  const [viewMode, setViewMode] = useState<'gantt' | 'list'>('gantt');
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const totalDays = PAST_DAYS + futureDays;
+  const todayStartMs = useMemo(() => getWibDayStartMs(now), [now]);
+  const rangeStartMs = todayStartMs - PAST_DAYS * DAY_MS;
+  const rangeEndMs = rangeStartMs + totalDays * DAY_MS;
+  const totalWidthPx = totalDays * DAY_WIDTH_PX;
+
+  const days = useMemo(() => {
+    return Array.from({ length: totalDays }, (_, idx) => {
+      const dayMs = rangeStartMs + idx * DAY_MS;
+      return {
+        ms: dayMs,
+        isToday: dayMs === todayStartMs,
+        shortDate: formatWibShortDate(dayMs),
+        weekday: formatWibWeekday(dayMs),
+      };
+    });
+  }, [rangeStartMs, todayStartMs, totalDays]);
+
+  const nowOffsetPx = Math.max(
+    0,
+    Math.min(totalWidthPx, ((now - rangeStartMs) / DAY_MS) * DAY_WIDTH_PX)
+  );
+
+  const visibleGameOrder = GAME_ORDER.filter((id) => selectedGames.includes(id));
+
+  const scrollToToday = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const target = Math.max(0, nowOffsetPx - 120);
+    el.scrollTo({ left: target, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (viewMode === 'gantt') {
+      const el = scrollContainerRef.current;
+      if (el) {
+        el.scrollLeft = Math.max(0, nowOffsetPx - 110);
+      }
+    }
+    // Only auto-position on viewMode switch or initial mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode]);
+
+  const sortedForList = useMemo(
+    () => [...events].sort((a, b) => a.endTime - b.endTime),
+    [events]
+  );
+
+  return (
+    <section
+      aria-labelledby="timeline-heading"
+      className="rounded-2xl border border-slate-800/80 bg-[#11151f] p-4 sm:p-5"
+    >
+      {/* Header Controls */}
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+            <CalendarRange className="h-4 w-4" />
+          </div>
+          <div>
+            <h2
+              id="timeline-heading"
+              className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
+            >
+              Timeline Event
+            </h2>
+            <p className="text-xs text-slate-400">
+              Klik bar event untuk detail, edit, atau tandai selesai
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* View mode switch (Gantt vs List untuk kenyamanan HP) */}
+          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950/70 p-0.5">
+            <button
+              id="view-mode-gantt"
+              type="button"
+              onClick={() => setViewMode('gantt')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                viewMode === 'gantt'
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <GanttChart className="h-3.5 w-3.5" />
+              Gantt
+            </button>
+            <button
+              id="view-mode-list"
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                viewMode === 'list'
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <List className="h-3.5 w-3.5" />
+              Daftar
+            </button>
+          </div>
+
+          {viewMode === 'gantt' && (
+            <>
+              <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950/70 p-0.5">
+                {([14, 21, 30] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setFutureDays(d)}
+                    className={`rounded-md px-2 py-1 font-mono text-[11px] font-medium transition ${
+                      futureDays === d
+                        ? 'bg-slate-800 text-sky-300'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {d}H
+                  </button>
+                ))}
+              </div>
+
+              <button
+                id="btn-jump-today"
+                type="button"
+                onClick={scrollToToday}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                Hari Ini
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {viewMode === 'gantt' ? (
+        <div className="overflow-hidden rounded-xl border border-slate-800/90 bg-[#0c1018]">
+          <div className="flex">
+            {/* Sticky Left Column: Game Labels */}
+            <div className="w-28 shrink-0 border-r border-slate-800/90 bg-[#101521] sm:w-44">
+              {/* Top-left header cell */}
+              <div className="flex h-12 items-center border-b border-slate-800/90 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Game
+              </div>
+
+              {visibleGameOrder.map((gameId) => {
+                const game = GAMES[gameId];
+                const gameEvents = events.filter(
+                  (e) =>
+                    e.gameId === gameId &&
+                    e.endTime > rangeStartMs &&
+                    e.startTime < rangeEndMs
+                );
+                const lanes = packIntoLanes(gameEvents);
+                const laneCount = Math.max(1, lanes.length);
+                const rowHeight =
+                  laneCount * BAR_HEIGHT_PX + (laneCount - 1) * BAR_GAP_PX + 24;
+
+                return (
+                  <div
+                    key={gameId}
+                    style={{ height: `${rowHeight}px` }}
+                    className="flex items-center gap-2 border-b border-slate-800/70 px-3 last:border-b-0"
+                  >
+                    <span
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${game.dotClass}`}
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-slate-100 sm:text-sm">
+                        <span className="sm:hidden">{game.shortName}</span>
+                        <span className="hidden sm:inline">{game.name}</span>
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        {gameEvents.length} jadwal
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Scrollable Gantt Grid */}
+            <div
+              ref={scrollContainerRef}
+              className="timeline-scroll relative flex-1 overflow-x-auto"
+            >
+              <div style={{ width: `${totalWidthPx}px` }} className="relative">
+                {/* Date Axis Header */}
+                <div className="flex h-12 border-b border-slate-800/90 bg-[#101521]">
+                  {days.map((d) => (
+                    <div
+                      key={d.ms}
+                      style={{ width: `${DAY_WIDTH_PX}px` }}
+                      className={`flex shrink-0 flex-col items-center justify-center border-r border-slate-800/60 text-center ${
+                        d.isToday ? 'bg-rose-500/15' : ''
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] uppercase ${
+                          d.isToday
+                            ? 'font-bold text-rose-300'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {d.isToday ? 'Hari Ini' : d.weekday}
+                      </span>
+                      <span
+                        className={`font-mono text-[11px] ${
+                          d.isToday
+                            ? 'font-bold text-rose-200'
+                            : 'text-slate-300'
+                        }`}
+                      >
+                        {d.shortDate}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Vertical Day Grid Lines + Today Marker */}
+                <div className="relative">
+                  {/* Background vertical lines */}
+                  <div className="pointer-events-none absolute inset-0 flex">
+                    {days.map((d) => (
+                      <div
+                        key={d.ms}
+                        style={{ width: `${DAY_WIDTH_PX}px` }}
+                        className={`h-full shrink-0 border-r border-slate-800/40 ${
+                          d.isToday ? 'bg-rose-500/[0.04]' : ''
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Garis Penanda "Hari Ini / Sekarang (WIB)" */}
+                  <div
+                    style={{ left: `${nowOffsetPx}px` }}
+                    className="pointer-events-none absolute bottom-0 top-0 z-20 w-[2px] bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.8)]"
+                  >
+                    <div className="absolute -left-[4px] -top-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-rose-300/60" />
+                  </div>
+
+                  {/* Game Rows */}
+                  {visibleGameOrder.map((gameId) => {
+                    const game = GAMES[gameId];
+                    const gameEvents = events.filter(
+                      (e) =>
+                        e.gameId === gameId &&
+                        e.endTime > rangeStartMs &&
+                        e.startTime < rangeEndMs
+                    );
+                    const lanes = packIntoLanes(gameEvents);
+                    const laneCount = Math.max(1, lanes.length);
+                    const rowHeight =
+                      laneCount * BAR_HEIGHT_PX +
+                      (laneCount - 1) * BAR_GAP_PX +
+                      24;
+
+                    return (
+                      <div
+                        key={gameId}
+                        style={{ height: `${rowHeight}px` }}
+                        className="relative border-b border-slate-800/70 last:border-b-0"
+                      >
+                        {lanes.length === 0 ? (
+                          <div className="flex h-full items-center pl-4 text-xs italic text-slate-600">
+                            Tidak ada jadwal di rentang ini
+                          </div>
+                        ) : (
+                          lanes.map((lane, laneIdx) =>
+                            lane.map((ev) => {
+                              const clampedStart = Math.max(
+                                ev.startTime,
+                                rangeStartMs
+                              );
+                              const clampedEnd = Math.min(
+                                ev.endTime,
+                                rangeEndMs
+                              );
+                              const leftPx =
+                                ((clampedStart - rangeStartMs) / DAY_MS) *
+                                DAY_WIDTH_PX;
+                              const rawWidthPx =
+                                ((clampedEnd - clampedStart) / DAY_MS) *
+                                DAY_WIDTH_PX;
+                              const widthPx = Math.max(rawWidthPx, 44);
+                              const topPx =
+                                12 + laneIdx * (BAR_HEIGHT_PX + BAR_GAP_PX);
+                              const countdown = getCountdown(ev.endTime, now);
+
+                              return (
+                                <button
+                                  key={ev.id}
+                                  type="button"
+                                  onClick={() => onSelectEvent(ev)}
+                                  style={{
+                                    left: `${leftPx}px`,
+                                    width: `${widthPx}px`,
+                                    top: `${topPx}px`,
+                                    height: `${BAR_HEIGHT_PX}px`,
+                                  }}
+                                  title={`${ev.title}\n${formatWibDateTime(ev.startTime)} — ${formatWibDateTime(ev.endTime)}`}
+                                  className={`absolute z-10 flex items-center justify-between gap-1.5 overflow-hidden rounded-lg border px-2.5 text-left text-xs font-semibold shadow-sm transition ${
+                                    ev.completed
+                                      ? 'border-slate-700/80 bg-slate-800/65 text-slate-400 opacity-60 hover:opacity-85'
+                                      : `${game.barBgClass} ${game.barHoverClass} ${game.barBorderClass}`
+                                  }`}
+                                >
+                                  <span
+                                    className={`truncate ${
+                                      ev.completed ? 'line-through' : ''
+                                    }`}
+                                  >
+                                    {ev.completed ? '✓ ' : ''}
+                                    {ev.title}
+                                  </span>
+                                  {widthPx > 140 && !ev.completed && (
+                                    <span
+                                      suppressHydrationWarning
+                                      className="shrink-0 rounded bg-black/20 px-1.5 py-0.5 font-mono text-[10px]"
+                                    >
+                                      {countdown.label}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })
+                          )
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Compact List View (Sangat enak di HP) */
+        <div className="space-y-2.5">
+          {sortedForList.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-500">
+              Tidak ada event yang cocok dengan filter saat ini.
+            </p>
+          ) : (
+            sortedForList.map((ev) => {
+              const game = GAMES[ev.gameId];
+              const countdown = getCountdown(ev.endTime, now);
+              return (
+                <div
+                  key={ev.id}
+                  onClick={() => onSelectEvent(ev)}
+                  className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-[#171c29] p-3.5 transition hover:border-slate-700 ${
+                    ev.completed ? 'opacity-55' : ''
+                  }`}
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleComplete(ev);
+                      }}
+                      aria-label={
+                        ev.completed ? 'Batalkan selesai' : 'Tandai selesai'
+                      }
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                        ev.completed
+                          ? 'border-emerald-500 bg-emerald-500 text-slate-950'
+                          : 'border-slate-600 bg-slate-900 text-transparent hover:border-emerald-400'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`}
+                          />
+                          {game.shortName}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          {CATEGORY_LABELS[ev.category]}
+                        </span>
+                      </div>
+                      <p
+                        className={`mt-1 truncate text-sm font-semibold text-slate-100 ${
+                          ev.completed ? 'line-through text-slate-400' : ''
+                        }`}
+                      >
+                        {ev.title}
+                      </p>
+                      <p
+                        className="mt-0.5 font-mono text-[11px] text-slate-400"
+                        suppressHydrationWarning
+                      >
+                        Sampai {formatWibDateTime(ev.endTime)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    suppressHydrationWarning
+                    className={`shrink-0 rounded-md px-2 py-1 font-mono text-[11px] font-semibold ${
+                      ev.completed
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : countdown.urgency === 'critical'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : countdown.urgency === 'warning'
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {ev.completed ? 'Selesai' : countdown.label}
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

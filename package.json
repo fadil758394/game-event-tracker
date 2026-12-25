@@ -6,9 +6,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "scrape": "tsx scripts/scraper/index.ts",
+    "scrape:dry": "tsx scripts/scraper/index.ts --dry-run"
   },
   "dependencies": {
+    "cheerio": "^1.2.0",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -21,6 +27,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

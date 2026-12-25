@@ -1,0 +1,49 @@
+export type GameId = 'genshin' | 'hsr' | 'endfield' | 'silver_palace';
+
+export type EventCategory =
+  | 'event'
+  | 'banner'
+  | 'endgame'
+  | 'maintenance'
+  | 'other';
+
+export type EventSource = 'scraper' | 'manual';
+
+export interface GameEvent {
+  id: string;
+  gameId: GameId;
+  title: string;
+  category: EventCategory;
+  /** UTC epoch milliseconds */
+  startTime: number;
+  /** UTC epoch milliseconds */
+  endTime: number;
+  description?: string;
+  sourceUrl?: string;
+  source: EventSource;
+  completed: boolean;
+  completedAt?: number | null;
+  isHidden?: boolean;
+  lastScrapedAt?: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface EventFormValues {
+  gameId: GameId;
+  title: string;
+  category: EventCategory;
+  startTime: number;
+  endTime: number;
+  description?: string;
+  sourceUrl?: string;
+}
+
+export interface ScraperStatus {
+  gameId: GameId;
+  status: 'success' | 'error';
+  lastRunAt: number;
+  lastSuccessAt: number | null;
+  eventsSynced: number;
+  errorMessage: string | null;
+}

@@ -1,0 +1,88 @@
+'use client';
+
+import { CalendarClock, Cloud, Database, Plus, RotateCcw } from 'lucide-react';
+import { formatWibClock } from '@/lib/time';
+
+interface HeaderProps {
+  now: number;
+  mode: 'firestore' | 'local';
+  onAddClick: () => void;
+  onSeedDummy: () => void;
+}
+
+export function Header({
+  now,
+  mode,
+  onAddClick,
+  onSeedDummy,
+}: HeaderProps) {
+  return (
+    <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#090b10]/90 backdrop-blur-md">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-800/90 ring-1 ring-slate-700/80">
+            <CalendarClock className="h-5 w-5 text-sky-400" />
+          </div>
+          <div>
+            <h1 className="text-base font-bold tracking-tight text-slate-100 sm:text-lg">
+              Game Event Calendar
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-400">
+              <span className="font-mono text-[11px] text-slate-300" suppressHydrationWarning>
+                {now > 0 ? formatWibClock(now) : 'Memuat waktu WIB...'}
+              </span>
+              <span className="hidden text-slate-600 sm:inline">•</span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  mode === 'firestore'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-amber-500/15 text-amber-300'
+                }`}
+                title={
+                  mode === 'firestore'
+                    ? 'Tersinkronisasi real-time dengan Cloud Firestore'
+                    : 'Menggunakan penyimpanan lokal browser (isi .env.local untuk sinkronisasi Firebase)'
+                }
+              >
+                {mode === 'firestore' ? (
+                  <>
+                    <Cloud className="h-3 w-3" />
+                    Firestore Sync
+                  </>
+                ) : (
+                  <>
+                    <Database className="h-3 w-3" />
+                    Mode Demo Lokal
+                  </>
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            id="btn-reset-dummy"
+            type="button"
+            onClick={onSeedDummy}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white"
+            title="Muat ulang / tambahkan data dummy untuk testing"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Reset Dummy</span>
+          </button>
+
+          <button
+            id="btn-add-event"
+            type="button"
+            onClick={onAddClick}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-sky-400 active:scale-[0.98] sm:text-sm"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <span>Tambah Event</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

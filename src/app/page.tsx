@@ -1,69 +1,189 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import { useEffect, useMemo, useState } from 'react';
+import { EventDetailModal } from '@/components/EventDetailModal';
+import { EventFormModal } from '@/components/EventFormModal';
+import { FilterBar } from '@/components/FilterBar';
+import { Header } from '@/components/Header';
+import { PriorityPanel } from '@/components/PriorityPanel';
+import { TimelineGantt } from '@/components/TimelineGantt';
+import { useEvents } from '@/hooks/useEvents';
+import { GAME_ORDER } from '@/lib/games';
+import { EventFormValues, GameEvent, GameId } from '@/types/event';
+
+export default function HomePage() {
+  const {
+    events,
+    loading,
+    error,
+    mode,
+    toggleComplete,
+    addEvent,
+    updateEvent,
+    deleteEvent,
+    seedDummyData,
+  } = useEvents();
+
+  const [now, setNow] = useState<number>(0);
+  const [selectedGames, setSelectedGames] = useState<GameId[]>([...GAME_ORDER]);
+  const [showCompleted, setShowCompleted] = useState<boolean>(true);
+  const [detailEventId, setDetailEventId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState<boolean>(false);
+  const [editingEvent, setEditingEvent] = useState<GameEvent | null>(null);
+
+  // Real-time 1-second ticker untuk countdown WIB (dimulai di client setelah mount)
+  useEffect(() => {
+    const initialTick = setTimeout(() => setNow(Date.now()), 0);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      clearTimeout(initialTick);
+      clearInterval(timer);
+    };
+  }, []);
+
+  const handleToggleGame = (gameId: GameId) => {
+    setSelectedGames((prev) => {
+      if (prev.includes(gameId)) {
+        if (prev.length === 1) return [...GAME_ORDER];
+        return prev.filter((id) => id !== gameId);
+      }
+      return [...prev, gameId];
+    });
+  };
+
+  const handleSelectAllGames = () => {
+    setSelectedGames([...GAME_ORDER]);
+  };
+
+  const countsByGame = useMemo(() => {
+    const counts: Record<GameId, number> = {
+      genshin: 0,
+      hsr: 0,
+      endfield: 0,
+      silver_palace: 0,
+    };
+    for (const ev of events) {
+      if (!ev.completed && ev.endTime > now) {
+        counts[ev.gameId] = (counts[ev.gameId] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [events, now]);
+
+  const completedCount = useMemo(
+    () => events.filter((e) => e.completed).length,
+    [events]
+  );
+
+  const filteredByGame = useMemo(
+    () => events.filter((ev) => selectedGames.includes(ev.gameId)),
+    [events, selectedGames]
+  );
+
+  const visibleTimelineEvents = useMemo(
+    () =>
+      filteredByGame.filter((ev) => (showCompleted ? true : !ev.completed)),
+    [filteredByGame, showCompleted]
+  );
+
+  const selectedDetailEvent = useMemo(
+    () => events.find((e) => e.id === detailEventId) ?? null,
+    [events, detailEventId]
+  );
+
+  const handleOpenAdd = () => {
+    setEditingEvent(null);
+    setFormOpen(true);
+  };
+
+  const handleOpenEdit = (ev: GameEvent) => {
+    setDetailEventId(null);
+    setEditingEvent(ev);
+    setFormOpen(true);
+  };
+
+  const handleFormSubmit = async (
+    values: EventFormValues,
+    editingId?: string
+  ) => {
+    if (editingId) {
+      await updateEvent(editingId, values);
+    } else {
+      await addEvent(values);
+    }
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="min-h-screen bg-[#090b10] pb-14">
+      <Header
+        now={now}
+        mode={mode}
+        onAddClick={handleOpenAdd}
+        onSeedDummy={seedDummyData}
+      />
+
+      <main className="mx-auto max-w-7xl space-y-5 px-4 pt-5 sm:px-6">
+        {error && (
+          <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+            {error}
+          </div>
+        )}
+
+        <FilterBar
+          selectedGames={selectedGames}
+          onToggleGame={handleToggleGame}
+          onSelectAllGames={handleSelectAllGames}
+          showCompleted={showCompleted}
+          onToggleShowCompleted={() => setShowCompleted((v) => !v)}
+          countsByGame={countsByGame}
+          completedCount={completedCount}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+
+        {loading || now === 0 ? (
+          <div className="space-y-4">
+            <div className="h-44 animate-pulse rounded-2xl border border-slate-800/80 bg-[#11151f]" />
+            <div className="h-80 animate-pulse rounded-2xl border border-slate-800/80 bg-[#11151f]" />
+          </div>
+        ) : (
+          <>
+            <PriorityPanel
+              events={filteredByGame}
+              now={now}
+              onToggleComplete={toggleComplete}
+              onSelectEvent={(ev) => setDetailEventId(ev.id)}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+
+            <TimelineGantt
+              events={visibleTimelineEvents}
+              selectedGames={selectedGames}
+              now={now}
+              onSelectEvent={(ev) => setDetailEventId(ev.id)}
+              onToggleComplete={toggleComplete}
+            />
+          </>
+        )}
       </main>
+
+      <EventDetailModal
+        event={selectedDetailEvent}
+        now={now}
+        onClose={() => setDetailEventId(null)}
+        onToggleComplete={toggleComplete}
+        onEdit={handleOpenEdit}
+        onDelete={deleteEvent}
+      />
+
+      {formOpen && (
+        <EventFormModal
+          key={editingEvent?.id ?? 'new-event'}
+          editingEvent={editingEvent}
+          onClose={() => {
+            setFormOpen(false);
+            setEditingEvent(null);
+          }}
+          onSubmit={handleFormSubmit}
+        />
+      )}
     </div>
   );
 }
