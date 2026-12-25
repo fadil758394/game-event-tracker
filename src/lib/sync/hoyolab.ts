@@ -1,0 +1,395 @@
+import crypto from 'node:crypto';
+import { GameDailyAccountStatus } from '@/types/event';
+
+const HOYOLAB_OS_SALT = '6s25p5ox5y14umn1p61aqyyvbvvl3lrt';
+const USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+interface HoYoApiEnvelope<T> {
+  retcode?: number;
+  message?: string;
+  data?: T;
+}
+
+interface GameRecordCardItem {
+  game_id?: number;
+  game_role_id?: string;
+  nickname?: string;
+  region?: string;
+  region_name?: string;
+}
+
+interface GenshinDailyNoteData {
+  current_resin?: number;
+  max_resin?: number;
+  resin_recovery_time?: string | number;
+  finished_task_num?: number;
+  total_task_num?: number;
+  is_extra_task_reward_received?: boolean;
+  remain_resin_discount_num?: number;
+  resin_discount_num_limit?: number;
+  transformer?: {
+    obtained?: boolean;
+    recovery_time?: {
+      reached?: boolean;
+    };
+  };
+}
+
+interface HsrDailyNoteData {
+  current_stamina?: number;
+  max_stamina?: number;
+  stamina_recover_time?: number;
+  current_reserve_stamina?: number;
+  current_train_score?: number;
+  max_train_score?: number;
+  current_rogue_score?: number;
+  max_rogue_score?: number;
+  weekly_cocoon_cnt?: number;
+  weekly_cocoon_limit?: number;
+}
+
+function generateDsHeader(): string {
+  const t = Math.floor(Date.now() / 1000);
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let r = '';
+  for (let i = 0; i < 6; i++) {
+    r += chars[Math.floor(Math.random() * chars.length)];
+  }
+  const hash = crypto
+    .createHash('md5')
+    .update(`salt=${HOYOLAB_OS_SALT}&t=${t}&r=${r}`)
+    .digest('hex');
+  return `${t},${r},${hash}`;
+}
+
+function parseCookieValue(cookieStr: string, key: string): string | null {
+  const regex = new RegExp(`(?:^|;\\s*)${key}=([^;]+)`);
+  const match = cookieStr.match(regex);
+  return match?.[1]?.trim() || null;
+}
+
+function inferGenshinRegion(uid: string): string {
+  const first = uid.trim()[0];
+  if (first === '6') return 'os_usa';
+  if (first === '7') return 'os_euro';
+  if (first === '9') return 'os_cht';
+  return 'os_asia';
+}
+
+function inferHsrRegion(uid: string): string {
+  const first = uid.trim()[0];
+  if (first === '6') return 'prod_official_usa';
+  if (first === '7') return 'prod_official_eur';
+  if (first === '9') return 'prod_official_cht';
+  return 'prod_official_asia';
+}
+
+function formatHoYoError(retcode: number | undefined, message?: string): string {
+  switch (retcode) {
+    case 1034:
+      return 'HoYoLAB meminta verifikasi CAPTCHA sementara. Coba sync lagi beberapa menit lagi.';
+    case 10102:
+      return 'Real-Time Notes belum diaktifkan di aplikasi HoYoLAB (Battle Chronicle -> Real-Time Notes).';
+    case -100:
+    case 10001:
+      return 'Cookie HoYoLAB kedaluwarsa atau tidak valid. Perbarui HOYOLAB_COOKIE.';
+    default:
+      return `HoYoLAB error (${retcode ?? 'unknown'}): ${message || 'Gagal mengambil data akun.'}`;
+  }
+}
+
+async function hoyoGet<T>(url: string, cookie: string): Promise<HoYoApiEnvelope<T>> {
+  const res = await fetch(url, {
+    headers: {
+      Cookie: cookie,
+      DS: generateDsHeader(),
+      'x-rpc-app_version': '1.5.0',
+      'x-rpc-client_type': '5',
+      'x-rpc-language': 'en-us',
+      Origin: 'https://act.hoyolab.com',
+      Referer: 'https://act.hoyolab.com/',
+      'User-Agent': USER_AGENT,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`HoYoLAB HTTP ${res.status}`);
+  }
+
+  return (await res.json()) as HoYoApiEnvelope<T>;
+}
+
+async function discoverGameRoles(
+  cookie: string
+): Promise<{ genshin?: GameRecordCardItem; hsr?: GameRecordCardItem }> {
+  const ltuid =
+    parseCookieValue(cookie, 'ltuid_v2') ||
+    parseCookieValue(cookie, 'account_id_v2') ||
+    parseCookieValue(cookie, 'ltuid') ||
+    parseCookieValue(cookie, 'account_id');
+
+  if (!ltuid) return {};
+
+  try {
+    const res = await hoyoGet<{ list?: GameRecordCardItem[] }>(
+      `https://bbs-api-os.hoyolab.com/game_record/card/wapi/getGameRecordCard?uid=${encodeURIComponent(ltuid)}`,
+      cookie
+    );
+    if (res.retcode !== 0 || !Array.isArray(res.data?.list)) {
+      return {};
+    }
+    const genshin = res.data.list.find((item) => item.game_id === 2);
+    const hsr = res.data.list.find((item) => item.game_id === 6);
+    return { genshin, hsr };
+  } catch {
+    return {};
+  }
+}
+
+async function fetchGenshinStatus(
+  cookie: string,
+  role: GameRecordCardItem | undefined,
+  nowMs: number
+): Promise<GameDailyAccountStatus> {
+  const overrideUid = process.env.HOYOLAB_GENSHIN_UID?.trim();
+  const uid = overrideUid || role?.game_role_id?.trim();
+  const region =
+    (overrideUid ? inferGenshinRegion(overrideUid) : role?.region?.trim()) ||
+    (uid ? inferGenshinRegion(uid) : 'os_asia');
+
+  if (!uid) {
+    return {
+      gameId: 'genshin',
+      status: 'error',
+      errorMessage:
+        'UID Genshin tidak terdeteksi dari cookie. Isi HOYOLAB_GENSHIN_UID secara manual atau cek cookie HoYoLAB.',
+      fetchedAt: nowMs,
+    };
+  }
+
+  const url = `https://bbs-api-os.hoyolab.com/game_record/genshin/api/dailyNote?server=${encodeURIComponent(region)}&role_id=${encodeURIComponent(uid)}`;
+  const envelope = await hoyoGet<GenshinDailyNoteData>(url, cookie);
+
+  if (envelope.retcode !== 0 || !envelope.data) {
+    return {
+      gameId: 'genshin',
+      status: 'error',
+      uid,
+      playerName: role?.nickname,
+      serverName: role?.region_name,
+      errorMessage: formatHoYoError(envelope.retcode, envelope.message),
+      fetchedAt: nowMs,
+    };
+  }
+
+  const d = envelope.data;
+  const currentResin = Number(d.current_resin ?? 0);
+  const maxResin = Number(d.max_resin ?? 200);
+  const recoverSec = Number(d.resin_recovery_time ?? 0);
+  const fullAtMs =
+    currentResin >= maxResin || recoverSec <= 0
+      ? null
+      : nowMs + recoverSec * 1000;
+
+  const finishedTasks = Number(d.finished_task_num ?? 0);
+  const totalTasks = Number(d.total_task_num ?? 4);
+  const extraClaimed = Boolean(d.is_extra_task_reward_received);
+
+  const bossLimit = Number(d.resin_discount_num_limit ?? 3);
+  const bossRemain = Number(d.remain_resin_discount_num ?? bossLimit);
+  const bossDone = Math.max(0, bossLimit - bossRemain);
+
+  const weeklyDetails = [
+    { label: 'Weekly Boss', current: bossDone, max: bossLimit },
+  ];
+  if (d.transformer?.obtained) {
+    weeklyDetails.push({
+      label: 'Parametric Transformer',
+      current: d.transformer.recovery_time?.reached ? 0 : 1,
+      max: 1,
+    });
+  }
+
+  return {
+    gameId: 'genshin',
+    status: 'ok',
+    uid,
+    playerName: role?.nickname,
+    serverName: role?.region_name,
+    stamina: {
+      label: 'Original Resin',
+      current: currentResin,
+      max: maxResin,
+      fullAtMs,
+      regenIntervalSec: 480,
+    },
+    dailyProgress: {
+      label: extraClaimed ? 'Komisi & Bonus' : 'Komisi Harian',
+      current: finishedTasks,
+      max: totalTasks,
+      completed: finishedTasks >= totalTasks && extraClaimed,
+      extraRewardClaimed: extraClaimed,
+    },
+    weeklyProgress: {
+      completed: bossDone >= bossLimit,
+      summary: `Weekly Boss ${bossDone}/${bossLimit}`,
+      details: weeklyDetails,
+    },
+    fetchedAt: nowMs,
+  };
+}
+
+async function fetchHsrStatus(
+  cookie: string,
+  role: GameRecordCardItem | undefined,
+  nowMs: number
+): Promise<GameDailyAccountStatus> {
+  const overrideUid = process.env.HOYOLAB_HSR_UID?.trim();
+  const uid = overrideUid || role?.game_role_id?.trim();
+  const region =
+    (overrideUid ? inferHsrRegion(overrideUid) : role?.region?.trim()) ||
+    (uid ? inferHsrRegion(uid) : 'prod_official_asia');
+
+  if (!uid) {
+    return {
+      gameId: 'hsr',
+      status: 'error',
+      errorMessage:
+        'UID Honkai: Star Rail tidak terdeteksi dari cookie. Isi HOYOLAB_HSR_UID secara manual atau cek cookie HoYoLAB.',
+      fetchedAt: nowMs,
+    };
+  }
+
+  const url = `https://bbs-api-os.hoyolab.com/game_record/hkrpg/api/note?server=${encodeURIComponent(region)}&role_id=${encodeURIComponent(uid)}`;
+  const envelope = await hoyoGet<HsrDailyNoteData>(url, cookie);
+
+  if (envelope.retcode !== 0 || !envelope.data) {
+    return {
+      gameId: 'hsr',
+      status: 'error',
+      uid,
+      playerName: role?.nickname,
+      serverName: role?.region_name,
+      errorMessage: formatHoYoError(envelope.retcode, envelope.message),
+      fetchedAt: nowMs,
+    };
+  }
+
+  const d = envelope.data;
+  const currentPower = Number(d.current_stamina ?? 0);
+  const maxPower = Number(d.max_stamina ?? 300);
+  const recoverSec = Number(d.stamina_recover_time ?? 0);
+  const fullAtMs =
+    currentPower >= maxPower || recoverSec <= 0
+      ? null
+      : nowMs + recoverSec * 1000;
+
+  const reservePower = Number(d.current_reserve_stamina ?? 0);
+  const trainScore = Number(d.current_train_score ?? 0);
+  const maxTrainScore = Number(d.max_train_score ?? 500);
+
+  const rogueScore = Number(d.current_rogue_score ?? 0);
+  const maxRogueScore = Number(d.max_rogue_score ?? 14000);
+  const echoDone = Number(d.weekly_cocoon_cnt ?? 0);
+  const echoLimit = Number(d.weekly_cocoon_limit ?? 3);
+
+  const weeklyCompleted =
+    (maxRogueScore > 0 ? rogueScore >= maxRogueScore : true) &&
+    (echoLimit > 0 ? echoDone >= echoLimit : true);
+
+  return {
+    gameId: 'hsr',
+    status: 'ok',
+    uid,
+    playerName: role?.nickname,
+    serverName: role?.region_name,
+    stamina: {
+      label: 'Trailblaze Power',
+      current: currentPower,
+      max: maxPower,
+      fullAtMs,
+      regenIntervalSec: 360,
+      reserve: {
+        label: 'Reserved',
+        current: reservePower,
+        max: 2400,
+      },
+    },
+    dailyProgress: {
+      label: 'Daily Training',
+      current: trainScore,
+      max: maxTrainScore,
+      completed: maxTrainScore > 0 && trainScore >= maxTrainScore,
+    },
+    weeklyProgress: {
+      completed: weeklyCompleted,
+      summary: `DU/SU ${rogueScore.toLocaleString('id-ID')}/${maxRogueScore.toLocaleString('id-ID')} • Echo ${echoDone}/${echoLimit}`,
+      details: [
+        { label: 'Divergent / Simulated Universe', current: rogueScore, max: maxRogueScore },
+        { label: 'Echo of War', current: echoDone, max: echoLimit },
+      ],
+    },
+    fetchedAt: nowMs,
+  };
+}
+
+/**
+ * Mengambil status Real-Time Notes untuk Genshin Impact dan Honkai: Star Rail dari HoYoLAB.
+ */
+export async function fetchHoYoLabStatuses(nowMs: number): Promise<{
+  genshin: GameDailyAccountStatus;
+  hsr: GameDailyAccountStatus;
+}> {
+  const cookie = process.env.HOYOLAB_COOKIE?.trim();
+  if (!cookie) {
+    return {
+      genshin: {
+        gameId: 'genshin',
+        status: 'unconfigured',
+        fetchedAt: nowMs,
+      },
+      hsr: {
+        gameId: 'hsr',
+        status: 'unconfigured',
+        fetchedAt: nowMs,
+      },
+    };
+  }
+
+  const roles = await discoverGameRoles(cookie);
+
+  const [genshinRes, hsrRes] = await Promise.allSettled([
+    fetchGenshinStatus(cookie, roles.genshin, nowMs),
+    fetchHsrStatus(cookie, roles.hsr, nowMs),
+  ]);
+
+  return {
+    genshin:
+      genshinRes.status === 'fulfilled'
+        ? genshinRes.value
+        : {
+            gameId: 'genshin',
+            status: 'error',
+            errorMessage:
+              genshinRes.reason instanceof Error
+                ? genshinRes.reason.message
+                : 'Gagal menghubungi HoYoLAB (Genshin).',
+            fetchedAt: nowMs,
+          },
+    hsr:
+      hsrRes.status === 'fulfilled'
+        ? hsrRes.value
+        : {
+            gameId: 'hsr',
+            status: 'error',
+            errorMessage:
+              hsrRes.reason instanceof Error
+                ? hsrRes.reason.message
+                : 'Gagal menghubungi HoYoLAB (HSR).',
+            fetchedAt: nowMs,
+          },
+  };
+}

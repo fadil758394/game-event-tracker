@@ -14,6 +14,7 @@ import { TimelineGantt } from '@/components/TimelineGantt';
 import { XFeedPanel } from '@/components/XFeedPanel';
 import { useAuth } from '@/hooks/useAuth';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
+import { useDailySync } from '@/hooks/useDailySync';
 import { useEvents } from '@/hooks/useEvents';
 import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
@@ -64,7 +65,21 @@ export default function HomePage() {
   } = useEvents(canSyncCloud);
 
   const { statuses: scraperStatuses } = useScraperStatus(canSyncCloud);
-  const { checkedMap, toggleTask } = useDailyChecklist(canSyncCloud);
+  const { checkedMap, toggleTask, markTasksDone } =
+    useDailyChecklist(canSyncCloud);
+  const {
+    syncData,
+    syncing: dailySyncing,
+    syncError: dailySyncError,
+    canFetchSync,
+    refreshSync,
+  } = useDailySync({
+    user,
+    canSyncCloud,
+    onTasksAutoCompleted: (taskIds, syncedAt) => {
+      void markTasksDone(taskIds, syncedAt);
+    },
+  });
   const {
     posts: pinnedXPosts,
     error: pinnedXError,
@@ -350,6 +365,11 @@ export default function HomePage() {
               selectedGames={selectedGames}
               checkedMap={checkedMap}
               onToggleTask={toggleTask}
+              syncData={syncData}
+              syncing={dailySyncing}
+              syncError={dailySyncError}
+              canFetchSync={canFetchSync}
+              onRefreshSync={refreshSync}
             />
 
             <PriorityPanel

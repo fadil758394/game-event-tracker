@@ -109,4 +109,62 @@ export interface OfficialNewsItem {
   publishedAt: number;
 }
 
+export interface StaminaStatus {
+  label: string;
+  current: number;
+  max: number;
+  /** UTC epoch milliseconds when stamina reaches max, or null if already full */
+  fullAtMs: number | null;
+  /** Seconds needed to regenerate 1 stamina point (e.g. 480 for Resin, 360 for Trailblaze Power / Sanity) */
+  regenIntervalSec: number;
+  reserve?: {
+    label: string;
+    current: number;
+    max: number;
+  };
+}
 
+export interface DailyProgressStatus {
+  label: string;
+  current: number;
+  max: number;
+  completed: boolean;
+  extraRewardClaimed?: boolean;
+}
+
+export interface WeeklyProgressDetail {
+  label: string;
+  current: number;
+  max: number;
+}
+
+export interface WeeklyProgressStatus {
+  completed: boolean;
+  summary: string;
+  details: WeeklyProgressDetail[];
+}
+
+export type GameSyncStatus = 'ok' | 'unconfigured' | 'unsupported' | 'error';
+
+export interface GameDailyAccountStatus {
+  gameId: GameId;
+  status: GameSyncStatus;
+  errorMessage?: string;
+  playerName?: string;
+  uid?: string;
+  serverName?: string;
+  stamina?: StaminaStatus;
+  dailyProgress?: DailyProgressStatus;
+  weeklyProgress?: WeeklyProgressStatus;
+  /** UTC epoch milliseconds */
+  fetchedAt: number;
+}
+
+export interface DailySyncResponse {
+  /** UTC epoch milliseconds */
+  syncedAt: number;
+  cached: boolean;
+  /** UTC epoch milliseconds */
+  nextAllowedSyncAt: number;
+  games: Record<GameId, GameDailyAccountStatus>;
+}

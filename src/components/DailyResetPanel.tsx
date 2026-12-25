@@ -2,33 +2,66 @@
 
 import { useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronUp,
   ListChecks,
   RefreshCw,
+  Sparkles,
+  Zap,
 } from 'lucide-react';
-import { GAMES } from '@/lib/games';
+import { computeLiveStamina } from '@/hooks/useDailySync';
+import { GAMES, GAME_ORDER } from '@/lib/games';
 import {
   RESET_TASKS,
   getDailyResetWindow,
   getWeeklyResetWindow,
 } from '@/lib/resets';
-import { getCountdown } from '@/lib/time';
-import { ChecklistTimestamps, GameId } from '@/types/event';
+import { formatWibTime, getCountdown } from '@/lib/time';
+import {
+  ChecklistTimestamps,
+  DailySyncResponse,
+  GameDailyAccountStatus,
+  GameId,
+} from '@/types/event';
 
 interface DailyResetPanelProps {
   now: number;
   selectedGames: GameId[];
   checkedMap: ChecklistTimestamps;
   onToggleTask: (taskId: string, currentlyChecked: boolean) => void;
+  syncData: DailySyncResponse | null;
+  syncing: boolean;
+  syncError: string | null;
+  canFetchSync: boolean;
+  onRefreshSync: (force?: boolean) => Promise<void>;
 }
+
+const STAMINA_FILL_CLASS: Record<GameId, string> = {
+  genshin: 'bg-sky-400',
+  hsr: 'bg-purple-400',
+  endfield: 'bg-amber-400',
+  silver_palace: 'bg-rose-400',
+};
+
+const ENV_HINT_BY_GAME: Record<GameId, string> = {
+  genshin: 'HOYOLAB_COOKIE',
+  hsr: 'HOYOLAB_COOKIE',
+  endfield: 'SKPORT_ACCOUNT_TOKEN',
+  silver_palace: '',
+};
 
 export function DailyResetPanel({
   now,
   selectedGames,
   checkedMap,
   onToggleTask,
+  syncData,
+  syncing,
+  syncError,
+  canFetchSync,
+  onRefreshSync,
 }: DailyResetPanelProps) {
   const [expanded, setExpanded] = useState(false);
 
@@ -51,12 +84,152 @@ export function DailyResetPanel({
     return checkedAt >= boundary;
   };
 
+  const isTaskApiSynced = (
+    gameId: GameId,
+    cadence: 'daily' | 'weekly'
+  ): boolean => {
+    const status = syncData?.games[gameId];
+    if (!status || status.status !== 'ok') return false;
+    return cadence === 'daily'
+      ? Boolean(status.dailyProgress?.completed)
+      : Boolean(status.weeklyProgress?.completed);
+  };
+
   const dailyDoneCount = dailyTasks.filter((t) =>
     isTaskDone(t.id, 'daily')
   ).length;
   const weeklyDoneCount = weeklyTasks.filter((t) =>
     isTaskDone(t.id, 'weekly')
   ).length;
+
+  const visibleGameIds = GAME_ORDER.filter((id) => selectedGames.includes(id));
+
+  const cooldownRemainingMs =
+    syncData && now > 0 ? Math.max(0, syncData.nextAllowedSyncAt - now) : 0;
+  const inCooldown = cooldownRemainingMs > 0;
+  const cooldownMin = Math.ceil(cooldownRemainingMs / 60000);
+
+  const renderGameSyncCard = (gameId: GameId) => {
+    const game = GAMES[gameId];
+    const info: GameDailyAccountStatus | undefined = syncData?.games[gameId];
+
+    return (
+      <div
+        key={gameId}
+        className="flex flex-col justify-between gap-2 rounded-xl border border-slate-800/80 bg-[#151a26] p-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`} />
+            {game.shortName}
+          </span>
+
+          {info?.status === 'ok' && info.dailyProgress && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                info.dailyProgress.completed
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              {info.dailyProgress.completed && <Check className="h-2.5 w-2.5" />}
+              {info.dailyProgress.label} {info.dailyProgress.current}/
+              {info.dailyProgress.max}
+            </span>
+          )}
+
+          {info?.status === 'unconfigured' && (
+            <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] text-slate-400">
+              Belum terhubung
+            </span>
+          )}
+
+          {info?.status === 'unsupported' && (
+            <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] text-slate-400">
+              Manual
+            </span>
+          )}
+
+          {info?.status === 'error' && (
+            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+              <AlertTriangle className="h-2.5 w-2.5" />
+              Gagal sync
+            </span>
+          )}
+        </div>
+
+        {info?.status === 'ok' && info.stamina ? (
+          (() => {
+            const live = computeLiveStamina(info.stamina, now);
+            const isNearCap = live.percent >= 90;
+            return (
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                    <Zap className="h-3 w-3 text-slate-400" />
+                    {info.stamina.label}
+                  </span>
+                  <span
+                    className={`font-mono text-xs font-bold ${
+                      isNearCap ? 'text-amber-300' : 'text-slate-100'
+                    }`}
+                    suppressHydrationWarning
+                  >
+                    {live.current}
+                    <span className="text-slate-500">/{live.max}</span>
+                  </span>
+                </div>
+
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      isNearCap ? 'bg-amber-400' : STAMINA_FILL_CLASS[gameId]
+                    }`}
+                    style={{ width: `${live.percent}%` }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
+                  <span suppressHydrationWarning>
+                    {live.isFull || !info.stamina.fullAtMs
+                      ? 'Sudah penuh!'
+                      : `Penuh ${formatWibTime(info.stamina.fullAtMs, now)}`}
+                  </span>
+                  {info.stamina.reserve && info.stamina.reserve.current > 0 && (
+                    <span className="font-mono text-purple-300">
+                      +{info.stamina.reserve.current} {info.stamina.reserve.label}
+                    </span>
+                  )}
+                </div>
+
+                {info.weeklyProgress && (
+                  <p className="truncate text-[10px] text-slate-500">
+                    {info.weeklyProgress.summary}
+                  </p>
+                )}
+              </div>
+            );
+          })()
+        ) : info?.status === 'error' ? (
+          <p className="line-clamp-2 text-[11px] text-amber-200/85">
+            {info.errorMessage || 'Tidak dapat memuat status akun.'}
+          </p>
+        ) : info?.status === 'unconfigured' ? (
+          <p className="text-[11px] text-slate-500">
+            Isi env <code className="font-mono text-slate-400">{ENV_HINT_BY_GAME[gameId]}</code> di Vercel untuk sinkron otomatis.
+          </p>
+        ) : info?.status === 'unsupported' ? (
+          <p className="text-[11px] text-slate-500">
+            Belum ada API resmi dari Elementa. Gunakan checklist manual di bawah.
+          </p>
+        ) : (
+          <div className="h-9 animate-pulse rounded-lg bg-slate-800/60" />
+        )}
+      </div>
+    );
+  };
 
   return (
     <section
@@ -82,7 +255,12 @@ export function DailyResetPanel({
               Daily &amp; Weekly Reset Checklist
             </h2>
             <p className="text-xs text-slate-400">
-              Otomatis reset tiap 03:00 WIB (harian) &amp; Senin 03:00 WIB (mingguan)
+              Reset 03:00 WIB (harian) &amp; Senin 03:00 WIB (mingguan)
+              {syncData && (
+                <span className="ml-1.5 text-slate-500" suppressHydrationWarning>
+                  • Sinkron {formatWibTime(syncData.syncedAt)}
+                </span>
+              )}
             </p>
           </div>
         </button>
@@ -122,6 +300,32 @@ export function DailyResetPanel({
             </span>
           </div>
 
+          {canFetchSync && (
+            <button
+              id="btn-sync-daily-accounts"
+              type="button"
+              disabled={syncing || inCooldown}
+              onClick={() => void onRefreshSync(true)}
+              title={
+                inCooldown
+                  ? `Cooldown cache aktif (${cooldownMin} mnt lagi) agar aman dari CAPTCHA HoYoLAB`
+                  : 'Sinkronkan status Resin, Trailblaze Power, Sanity, dan Daily dari HoYoLAB & SKPORT'
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`}
+              />
+              <span>
+                {syncing
+                  ? 'Menyinkronkan...'
+                  : inCooldown
+                    ? `Sync (${cooldownMin}m)`
+                    : 'Sync Akun'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
@@ -136,6 +340,23 @@ export function DailyResetPanel({
           </button>
         </div>
       </div>
+
+      {syncError && (
+        <div
+          role="alert"
+          className="mt-3 flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <span>{syncError}</span>
+        </div>
+      )}
+
+      {/* Live Stamina & Daily Account Sync Strip */}
+      {canFetchSync && (syncData || syncing) && visibleGameIds.length > 0 && (
+        <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {visibleGameIds.map(renderGameSyncCard)}
+        </div>
+      )}
 
       {expanded && (
         <div className="mt-4 grid grid-cols-1 gap-4 border-t border-slate-800/80 pt-4 md:grid-cols-2">
@@ -153,6 +374,7 @@ export function DailyResetPanel({
               {dailyTasks.map((task) => {
                 const game = GAMES[task.gameId];
                 const done = isTaskDone(task.id, 'daily');
+                const apiSynced = isTaskApiSynced(task.gameId, 'daily');
                 return (
                   <button
                     key={task.id}
@@ -192,6 +414,12 @@ export function DailyResetPanel({
                         >
                           {task.label}
                         </span>
+                        {apiSynced && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                            <Sparkles className="h-2.5 w-2.5" />
+                            Sinkron
+                          </span>
+                        )}
                       </div>
                       <p className="mt-1 text-[11px] text-slate-400">
                         {task.hint}
@@ -217,6 +445,7 @@ export function DailyResetPanel({
               {weeklyTasks.map((task) => {
                 const game = GAMES[task.gameId];
                 const done = isTaskDone(task.id, 'weekly');
+                const apiSynced = isTaskApiSynced(task.gameId, 'weekly');
                 return (
                   <button
                     key={task.id}
@@ -256,6 +485,12 @@ export function DailyResetPanel({
                         >
                           {task.label}
                         </span>
+                        {apiSynced && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                            <Sparkles className="h-2.5 w-2.5" />
+                            Sinkron
+                          </span>
+                        )}
                       </div>
                       <p className="mt-1 text-[11px] text-slate-400">
                         {task.hint}

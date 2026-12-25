@@ -129,8 +129,26 @@ Workflow [`.github/workflows/scrape-events.yml`](.github/workflows/scrape-events
 
 ---
 
+## Sinkronisasi Status Daily & Stamina Akun (Opsional, Read-Only)
+
+Aplikasi dapat menarik status **Original Resin / Daily Commissions** (Genshin), **Trailblaze Power / Daily Training** (HSR), dan **Sanity / Daily Missions** (Arknights: Endfield) secara otomatis dari server tanpa menyimpan token di browser atau Firestore. Silver Palace tetap menggunakan checklist manual karena Elementa Games belum menyediakan API status akun publik.
+
+1. **HoYoLAB (`HOYOLAB_COOKIE`) — untuk Genshin Impact & Honkai: Star Rail:**
+   - Buka aplikasi **HoYoLAB** → **Battle Chronicle** → aktifkan **Real-Time Notes** untuk Genshin & HSR.
+   - Login ke `https://www.hoyolab.com` di browser PC, tekan `F12` → tab **Application** → **Cookies** → `https://www.hoyolab.com`.
+   - Salin nilai `ltuid_v2`, `ltoken_v2`, dan `ltmid_v2`, lalu gabungkan sebagai `HOYOLAB_COOKIE`:
+     ```text
+     ltuid_v2=...; ltoken_v2=...; ltmid_v2=...
+     ```
+2. **SKPORT (`SKPORT_ACCOUNT_TOKEN`) — untuk Arknights: Endfield:**
+   - Login ke `https://game.skport.com` di browser PC, tekan `F12` → tab **Application** → **Cookies** → salin nilai `ACCOUNT_TOKEN`.
+3. Tambahkan variabel tersebut di **Vercel → Project Settings → Environment Variables** (atau `.env.local` untuk lokal), lalu redeploy. Endpoint `/api/daily-sync` otomatis dikunci khusus untuk akun owner Google dan memiliki cache cooldown 5 menit agar aman dari CAPTCHA.
+
+---
+
 ## Deploy ke Vercel
 
 1. Hubungkan repository ini ke **Vercel**.
-2. Tambahkan seluruh variabel `NEXT_PUBLIC_FIREBASE_*` dari [`.env.example`](.env.example) di **Project Settings → Environment Variables**.
+2. Tambahkan seluruh variabel `NEXT_PUBLIC_FIREBASE_*` (dan opsional `HOYOLAB_COOKIE` / `SKPORT_ACCOUNT_TOKEN`) dari [`.env.example`](.env.example) di **Project Settings → Environment Variables**.
 3. Deploy — Next.js App Router akan otomatis ter-build tanpa konfigurasi tambahan.
+

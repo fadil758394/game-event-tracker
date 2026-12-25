@@ -9,11 +9,16 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { OperationType, db, logFirestoreError } from '@/lib/firebase';
-import { RESET_TASKS } from '@/lib/resets';
+import {
+  RESET_TASKS,
+  getDailyResetWindow,
+  getWeeklyResetWindow,
+} from '@/lib/resets';
 import { ChecklistTimestamps } from '@/types/event';
 
 const LOCAL_CHECKLIST_KEY = 'game-event-tracker-checklist-v1';
 const VALID_TASK_IDS = new Set(RESET_TASKS.map((t) => t.id));
+const TASK_CADENCE_MAP = new Map(RESET_TASKS.map((t) => [t.id, t.cadence]));
 
 function toEpochMs(value: unknown): number | null {
   if (typeof value === 'number') return value;
@@ -51,6 +56,7 @@ function writeLocalChecklist(next: ChecklistTimestamps): void {
 export interface UseDailyChecklistResult {
   checkedMap: ChecklistTimestamps;
   toggleTask: (taskId: string, currentlyChecked: boolean) => Promise<void>;
+  markTasksDone: (taskIds: string[], timestampMs?: number) => Promise<void>;
 }
 
 export function useDailyChecklist(
@@ -126,5 +132,57 @@ export function useDailyChecklist(
     [canSyncCloud, checkedMap]
   );
 
-  return { checkedMap, toggleTask };
+  const markTasksDone = useCallback(
+    async (taskIds: string[], timestampMs?: number) => {
+      if (taskIds.length === 0) return;
+      const now = timestampMs && timestampMs > 0 ? timestampMs : Date.now();
+      const dailyBoundary = getDailyResetWindow(now).lastResetMs;
+      const weeklyBoundary = getWeeklyResetWindow(now).lastResetMs;
+
+      const toUpdate: string[] = [];
+      for (const taskId of taskIds) {
+        if (!VALID_TASK_IDS.has(taskId)) continue;
+        const cadence = TASK_CADENCE_MAP.get(taskId);
+        const boundary =
+          cadence === 'weekly' ? weeklyBoundary : dailyBoundary;
+        const existingTs = checkedMap[taskId];
+        if (!existingTs || existingTs < boundary) {
+          toUpdate.push(taskId);
+        }
+      }
+
+      if (toUpdate.length === 0) return;
+
+      const nextMap: ChecklistTimestamps = { ...checkedMap };
+      for (const taskId of toUpdate) {
+        nextMap[taskId] = now;
+      }
+      setCheckedMap(nextMap);
+      writeLocalChecklist(nextMap);
+
+      if (canSyncCloud && db) {
+        const firestore = db;
+        await Promise.allSettled(
+          toUpdate.map(async (taskId) => {
+            try {
+              await setDoc(doc(firestore, 'daily_checklist', taskId), {
+                taskId,
+                checkedAt: Timestamp.fromMillis(now),
+                updatedAt: Timestamp.fromMillis(now),
+              });
+            } catch (err) {
+              logFirestoreError(
+                err,
+                OperationType.WRITE,
+                `daily_checklist/${taskId}`
+              );
+            }
+          })
+        );
+      }
+    },
+    [canSyncCloud, checkedMap]
+  );
+
+  return { checkedMap, toggleTask, markTasksDone };
 }

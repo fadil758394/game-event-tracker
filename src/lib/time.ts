@@ -36,6 +36,13 @@ const wibClockFormatter = new Intl.DateTimeFormat('id-ID', {
   hour12: false,
 });
 
+const wibTimeFormatter = new Intl.DateTimeFormat('id-ID', {
+  timeZone: WIB_TIMEZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 export function formatWibDateTime(ms: number): string {
   return `${wibDateTimeFormatter.format(new Date(ms))} WIB`;
 }
@@ -50,6 +57,18 @@ export function formatWibWeekday(ms: number): string {
 
 export function formatWibClock(ms: number): string {
   return `${wibClockFormatter.format(new Date(ms))} WIB`;
+}
+
+export function formatWibTime(ms: number, referenceNowMs?: number): string {
+  const timeStr = wibTimeFormatter.format(new Date(ms)).replace('.', ':');
+  if (referenceNowMs && referenceNowMs > 0) {
+    const refDay = getWibDayStartMs(referenceNowMs);
+    const targetDay = getWibDayStartMs(ms);
+    if (targetDay > refDay) {
+      return `Besok ${timeStr} WIB`;
+    }
+  }
+  return `${timeStr} WIB`;
 }
 
 /**
