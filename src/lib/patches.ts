@@ -26,6 +26,8 @@ export interface PatchCycleOverride {
   anchorVersion: string;
   anchorReleaseMs: number;
   cycleDays: number;
+  /** Opsional: jadwal livestream manual (UTC epoch ms) jika berbeda dari kalkulasi otomatis */
+  livestreamMs?: number | null;
 }
 
 export type PatchOverridesMap = Partial<Record<GameId, PatchCycleOverride>>;
@@ -164,7 +166,12 @@ export function computePatchStatus(
   const dayStartWibUtc =
     Math.floor((rawLivestreamDay + WIB_OFFSET_MS) / DAY_MS) * DAY_MS -
     WIB_OFFSET_MS;
-  let livestreamMs = dayStartWibUtc + base.livestreamWibMinutes * 60_000;
+  const hasManualLivestream =
+    typeof ov?.livestreamMs === 'number' && Number.isFinite(ov.livestreamMs);
+
+  let livestreamMs = hasManualLivestream
+    ? (ov!.livestreamMs as number)
+    : dayStartWibUtc + base.livestreamWibMinutes * 60_000;
 
   let syncedFromEventTitle: string | undefined;
 
@@ -180,12 +187,14 @@ export function computePatchStatus(
       )
       .sort((a, b) => a.startTime - b.startTime);
 
-    const livestreamEv = upcomingGameEvents.find((ev) =>
-      /livestream|special program|preview program/i.test(ev.title)
-    );
-    if (livestreamEv && livestreamEv.startTime > currentReleaseMs) {
-      livestreamMs = livestreamEv.startTime;
-      syncedFromEventTitle = livestreamEv.title;
+    if (!hasManualLivestream) {
+      const livestreamEv = upcomingGameEvents.find((ev) =>
+        /livestream|special program|preview program/i.test(ev.title)
+      );
+      if (livestreamEv && livestreamEv.startTime > currentReleaseMs) {
+        livestreamMs = livestreamEv.startTime;
+        syncedFromEventTitle = livestreamEv.title;
+      }
     }
 
     const maintEv = upcomingGameEvents.find(
@@ -259,10 +268,15 @@ export function sanitizePatchOverrides(raw: unknown): PatchOverridesMap {
       obj.cycleDays >= 14 &&
       obj.cycleDays <= 120
     ) {
+      const livestreamMs =
+        typeof obj.livestreamMs === 'number' && Number.isFinite(obj.livestreamMs)
+          ? obj.livestreamMs
+          : null;
       out[gameId] = {
         anchorVersion: obj.anchorVersion.trim().slice(0, 16),
         anchorReleaseMs: obj.anchorReleaseMs,
         cycleDays: Math.round(obj.cycleDays),
+        ...(livestreamMs !== null ? { livestreamMs } : {}),
       };
     }
   }

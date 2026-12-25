@@ -16,6 +16,12 @@ interface HoYoApiEnvelope<T> {
   data?: T;
 }
 
+export interface HoYoLabCredentials {
+  cookie?: string;
+  genshinUid?: string;
+  hsrUid?: string;
+}
+
 export interface GameRecordCardItem {
   game_id?: number;
   game_role_id?: string;
@@ -217,9 +223,10 @@ async function discoverGameRoles(
 async function fetchGenshinStatus(
   cookie: string,
   role: GameRecordCardItem | undefined,
-  nowMs: number
+  nowMs: number,
+  overrideUidInput?: string
 ): Promise<GameDailyAccountStatus> {
-  const overrideUid = process.env.HOYOLAB_GENSHIN_UID?.trim();
+  const overrideUid = overrideUidInput?.trim();
   const uid = overrideUid || role?.game_role_id?.trim();
   const region =
     (overrideUid ? inferGenshinRegion(overrideUid) : role?.region?.trim()) ||
@@ -310,9 +317,10 @@ async function fetchGenshinStatus(
 async function fetchHsrStatus(
   cookie: string,
   role: GameRecordCardItem | undefined,
-  nowMs: number
+  nowMs: number,
+  overrideUidInput?: string
 ): Promise<GameDailyAccountStatus> {
-  const overrideUid = process.env.HOYOLAB_HSR_UID?.trim();
+  const overrideUid = overrideUidInput?.trim();
   const uid = overrideUid || role?.game_role_id?.trim();
   const region =
     (overrideUid ? inferHsrRegion(overrideUid) : role?.region?.trim()) ||
@@ -403,12 +411,29 @@ async function fetchHsrStatus(
 
 /**
  * Mengambil status Real-Time Notes untuk Genshin Impact dan Honkai: Star Rail dari HoYoLAB.
+ * Jika `credentials` diberikan (mode BYOK non-owner), hanya kredensial tersebut yang dipakai
+ * dan TIDAK pernah fallback ke env server.
  */
-export async function fetchHoYoLabStatuses(nowMs: number): Promise<{
+export async function fetchHoYoLabStatuses(
+  nowMs: number,
+  credentials?: HoYoLabCredentials
+): Promise<{
   genshin: GameDailyAccountStatus;
   hsr: GameDailyAccountStatus;
 }> {
-  const cookie = process.env.HOYOLAB_COOKIE?.trim();
+  const cookie =
+    credentials !== undefined
+      ? credentials.cookie?.trim()
+      : process.env.HOYOLAB_COOKIE?.trim();
+  const genshinOverrideUid =
+    credentials !== undefined
+      ? credentials.genshinUid?.trim()
+      : process.env.HOYOLAB_GENSHIN_UID?.trim();
+  const hsrOverrideUid =
+    credentials !== undefined
+      ? credentials.hsrUid?.trim()
+      : process.env.HOYOLAB_HSR_UID?.trim();
+
   if (!cookie) {
     return {
       genshin: {
@@ -427,8 +452,8 @@ export async function fetchHoYoLabStatuses(nowMs: number): Promise<{
   const roles = await discoverGameRoles(cookie);
 
   const [genshinRes, hsrRes] = await Promise.allSettled([
-    fetchGenshinStatus(cookie, roles.genshin, nowMs),
-    fetchHsrStatus(cookie, roles.hsr, nowMs),
+    fetchGenshinStatus(cookie, roles.genshin, nowMs, genshinOverrideUid),
+    fetchHsrStatus(cookie, roles.hsr, nowMs, hsrOverrideUid),
   ]);
 
   return {
@@ -627,9 +652,10 @@ export function normalizeHsrProfile(params: {
 async function fetchGenshinProfile(
   cookie: string,
   role: GameRecordCardItem | undefined,
-  nowMs: number
+  nowMs: number,
+  overrideUidInput?: string
 ): Promise<GameProfileData> {
-  const overrideUid = process.env.HOYOLAB_GENSHIN_UID?.trim();
+  const overrideUid = overrideUidInput?.trim();
   const uid = overrideUid || role?.game_role_id?.trim();
   const region =
     (overrideUid ? inferGenshinRegion(overrideUid) : role?.region?.trim()) ||
@@ -640,7 +666,7 @@ async function fetchGenshinProfile(
       gameId: 'genshin',
       status: 'error',
       errorMessage:
-        'UID Genshin tidak terdeteksi dari cookie. Isi HOYOLAB_GENSHIN_UID atau cek cookie HoYoLAB.',
+        'UID Genshin tidak terdeteksi dari cookie. Isi UID Genshin secara manual atau cek cookie HoYoLAB.',
       stats: [],
       characters: [],
       fetchedAt: nowMs,
@@ -687,9 +713,10 @@ async function fetchGenshinProfile(
 async function fetchHsrProfile(
   cookie: string,
   role: GameRecordCardItem | undefined,
-  nowMs: number
+  nowMs: number,
+  overrideUidInput?: string
 ): Promise<GameProfileData> {
-  const overrideUid = process.env.HOYOLAB_HSR_UID?.trim();
+  const overrideUid = overrideUidInput?.trim();
   const uid = overrideUid || role?.game_role_id?.trim();
   const region =
     (overrideUid ? inferHsrRegion(overrideUid) : role?.region?.trim()) ||
@@ -700,7 +727,7 @@ async function fetchHsrProfile(
       gameId: 'hsr',
       status: 'error',
       errorMessage:
-        'UID Honkai: Star Rail tidak terdeteksi dari cookie. Isi HOYOLAB_HSR_UID atau cek cookie HoYoLAB.',
+        'UID Honkai: Star Rail tidak terdeteksi dari cookie. Isi UID HSR secara manual atau cek cookie HoYoLAB.',
       stats: [],
       characters: [],
       fetchedAt: nowMs,
@@ -746,12 +773,29 @@ async function fetchHsrProfile(
 
 /**
  * Mengambil profil in-game (kartu akun + karakter unggulan) Genshin Impact & Honkai: Star Rail dari HoYoLAB.
+ * Jika `credentials` diberikan (mode BYOK non-owner), hanya kredensial tersebut yang dipakai
+ * dan TIDAK pernah fallback ke env server.
  */
-export async function fetchHoYoLabProfiles(nowMs: number): Promise<{
+export async function fetchHoYoLabProfiles(
+  nowMs: number,
+  credentials?: HoYoLabCredentials
+): Promise<{
   genshin: GameProfileData;
   hsr: GameProfileData;
 }> {
-  const cookie = process.env.HOYOLAB_COOKIE?.trim();
+  const cookie =
+    credentials !== undefined
+      ? credentials.cookie?.trim()
+      : process.env.HOYOLAB_COOKIE?.trim();
+  const genshinOverrideUid =
+    credentials !== undefined
+      ? credentials.genshinUid?.trim()
+      : process.env.HOYOLAB_GENSHIN_UID?.trim();
+  const hsrOverrideUid =
+    credentials !== undefined
+      ? credentials.hsrUid?.trim()
+      : process.env.HOYOLAB_HSR_UID?.trim();
+
   if (!cookie) {
     return {
       genshin: {
@@ -774,8 +818,8 @@ export async function fetchHoYoLabProfiles(nowMs: number): Promise<{
   const roles = await discoverGameRoles(cookie);
 
   const [genshinRes, hsrRes] = await Promise.allSettled([
-    fetchGenshinProfile(cookie, roles.genshin, nowMs),
-    fetchHsrProfile(cookie, roles.hsr, nowMs),
+    fetchGenshinProfile(cookie, roles.genshin, nowMs, genshinOverrideUid),
+    fetchHsrProfile(cookie, roles.hsr, nowMs, hsrOverrideUid),
   ]);
 
   return {

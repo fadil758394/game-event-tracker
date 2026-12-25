@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { isFirebaseConfigured } from '@/lib/firebase';
+import {
+  UserSyncCredentials,
+  hasAnyUserSyncCredentials,
+} from '@/lib/sync/userCredentials';
 import { DailySyncResponse, GameId, StaminaStatus } from '@/types/event';
 
 const LOCAL_SYNC_CACHE_KEY = 'game-event-tracker-daily-sync-v1';
@@ -104,6 +108,7 @@ function writeLocalSyncCache(data: DailySyncResponse): void {
 export interface UseDailySyncOptions {
   user: User | null;
   canSyncCloud: boolean;
+  userCredentials?: UserSyncCredentials;
   onTasksAutoCompleted?: (taskIds: string[], syncedAt: number) => void;
 }
 
@@ -113,11 +118,13 @@ export interface UseDailySyncResult {
   syncError: string | null;
   canFetchSync: boolean;
   refreshSync: (force?: boolean) => Promise<void>;
+  clearCachedSync: () => void;
 }
 
 export function useDailySync({
   user,
   canSyncCloud,
+  userCredentials,
   onTasksAutoCompleted,
 }: UseDailySyncOptions): UseDailySyncResult {
   const [syncData, setSyncData] = useState<DailySyncResponse | null>(null);
@@ -129,9 +136,11 @@ export function useDailySync({
     onAutoCompleteRef.current = onTasksAutoCompleted;
   }, [onTasksAutoCompleted]);
 
-  // Di mode Firebase aktif, hanya owner terautentikasi yang bisa memanggil /api/daily-sync.
-  // Di mode demo lokal (tanpa Firebase config), endpoint tetap bisa dicoba secara lokal.
-  const canFetchSync = isFirebaseConfigured ? canSyncCloud && Boolean(user) : true;
+  const usingPersonalCredentials = hasAnyUserSyncCredentials(userCredentials);
+  const canUseOwnerServerSync = isFirebaseConfigured
+    ? canSyncCloud && Boolean(user)
+    : true;
+  const canFetchSync = usingPersonalCredentials || canUseOwnerServerSync;
 
   const fetchSync = useCallback(
     async (force = false) => {
@@ -140,16 +149,30 @@ export function useDailySync({
       setSyncError(null);
 
       try {
-        const headers: Record<string, string> = {
-          Accept: 'application/json',
-        };
-        if (isFirebaseConfigured && user) {
-          const idToken = await user.getIdToken();
-          headers.Authorization = `Bearer ${idToken}`;
+        let res: Response;
+        if (usingPersonalCredentials && userCredentials) {
+          res = await fetch('/api/daily-sync', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify(userCredentials),
+            cache: 'no-store',
+          });
+        } else {
+          const headers: Record<string, string> = {
+            Accept: 'application/json',
+          };
+          if (isFirebaseConfigured && user) {
+            const idToken = await user.getIdToken();
+            headers.Authorization = `Bearer ${idToken}`;
+          }
+
+          const url = force ? '/api/daily-sync?force=1' : '/api/daily-sync';
+          res = await fetch(url, { headers, cache: 'no-store' });
         }
 
-        const url = force ? '/api/daily-sync?force=1' : '/api/daily-sync';
-        const res = await fetch(url, { headers, cache: 'no-store' });
         const json = (await res.json()) as DailySyncResponse & {
           error?: string;
         };
@@ -175,8 +198,18 @@ export function useDailySync({
         setSyncing(false);
       }
     },
-    [canFetchSync, user]
+    [canFetchSync, user, usingPersonalCredentials, userCredentials]
   );
+
+  const clearCachedSync = useCallback(() => {
+    setSyncData(null);
+    setSyncError(null);
+    try {
+      window.localStorage.removeItem(LOCAL_SYNC_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Muat cache lokal saat mount, lalu sync otomatis jika cache kosong atau > 5 menit
   useEffect(() => {
@@ -213,5 +246,6 @@ export function useDailySync({
     syncError,
     canFetchSync,
     refreshSync: fetchSync,
+    clearCachedSync,
   };
 }

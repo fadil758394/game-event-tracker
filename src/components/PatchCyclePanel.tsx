@@ -29,8 +29,10 @@ interface PatchCyclePanelProps {
   selectedGames: GameId[];
   events: GameEvent[];
   overrides: PatchOverridesMap;
-  onSaveOverride: (gameId: GameId, override: PatchCycleOverride) => void;
-  onResetOverride: (gameId: GameId) => void;
+  cloudSyncedGames?: GameId[];
+  isOwner?: boolean;
+  onSaveOverride: (gameId: GameId, override: PatchCycleOverride) => void | Promise<void>;
+  onResetOverride: (gameId: GameId) => void | Promise<void>;
 }
 
 export function PatchCyclePanel({
@@ -38,6 +40,8 @@ export function PatchCyclePanel({
   selectedGames,
   events,
   overrides,
+  cloudSyncedGames = [],
+  isOwner = false,
   onSaveOverride,
   onResetOverride,
 }: PatchCyclePanelProps) {
@@ -45,6 +49,7 @@ export function PatchCyclePanel({
   const [editingGameId, setEditingGameId] = useState<GameId | null>(null);
   const [versionInput, setVersionInput] = useState('');
   const [releaseInput, setReleaseInput] = useState('');
+  const [livestreamInput, setLivestreamInput] = useState('');
   const [cycleDaysInput, setCycleDaysInput] = useState('42');
 
   if (now <= 0 || selectedGames.length === 0) return null;
@@ -55,9 +60,15 @@ export function PatchCyclePanel({
 
   const openEditor = (gameId: GameId) => {
     const st = computePatchStatus(gameId, now, overrides, events);
+    const existingOv = overrides[gameId];
     setEditingGameId(gameId);
     setVersionInput(st.currentVersion);
     setReleaseInput(toWibDateTimeInput(st.currentReleaseMs));
+    setLivestreamInput(
+      typeof existingOv?.livestreamMs === 'number'
+        ? toWibDateTimeInput(existingOv.livestreamMs)
+        : ''
+    );
     setCycleDaysInput(String(st.cycleDays));
   };
 
@@ -67,10 +78,20 @@ export function PatchCyclePanel({
     const parsedMs = fromWibDateTimeInput(releaseInput);
     const parsedDays = Math.min(120, Math.max(14, Number(cycleDaysInput) || 42));
     if (!versionInput.trim() || !Number.isFinite(parsedMs)) return;
-    onSaveOverride(editingGameId, {
+
+    const trimmedLivestream = livestreamInput.trim();
+    const parsedLivestreamMs = trimmedLivestream
+      ? fromWibDateTimeInput(trimmedLivestream)
+      : null;
+
+    void onSaveOverride(editingGameId, {
       anchorVersion: versionInput.trim().slice(0, 16),
       anchorReleaseMs: parsedMs,
       cycleDays: Math.round(parsedDays),
+      livestreamMs:
+        parsedLivestreamMs !== null && Number.isFinite(parsedLivestreamMs)
+          ? parsedLivestreamMs
+          : null,
     });
     setEditingGameId(null);
   };
@@ -122,6 +143,7 @@ export function PatchCyclePanel({
             const phase2Cd = getCountdown(st.phase2StartMs, now);
             const isEditing = editingGameId === st.gameId;
             const hasOverride = Boolean(overrides[st.gameId]);
+            const isCloudSynced = cloudSyncedGames.includes(st.gameId);
 
             return (
               <div
@@ -150,10 +172,19 @@ export function PatchCyclePanel({
                           Estimasi
                         </span>
                       )}
-                      {hasOverride && (
-                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">
-                          Terkalibrasi
+                      {isCloudSynced ? (
+                        <span
+                          className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
+                          title="Jadwal ini tersinkron dari kalibrasi Owner di Cloud Firestore"
+                        >
+                          {isOwner ? 'Cloud Sync' : 'Sinkron Owner'}
                         </span>
+                      ) : (
+                        hasOverride && (
+                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">
+                            Terkalibrasi Lokal
+                          </span>
+                        )
                       )}
                     </div>
 
@@ -244,12 +275,28 @@ export function PatchCyclePanel({
                         className="w-full rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500/60"
                       />
                     </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] text-slate-400">
+                        Jadwal Livestream v{st.nextVersion} (WIB — opsional)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={livestreamInput}
+                        onChange={(e) => setLivestreamInput(e.target.value)}
+                        className="w-full rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500/60"
+                      />
+                    </div>
+                    {isOwner && (
+                      <p className="text-[10px] text-emerald-300/90">
+                        Disimpan ke Cloud Firestore — akun non-owner otomatis tersinkron.
+                      </p>
+                    )}
                     <div className="flex items-center justify-between pt-1">
                       {hasOverride ? (
                         <button
                           type="button"
                           onClick={() => {
-                            onResetOverride(st.gameId);
+                            void onResetOverride(st.gameId);
                             setEditingGameId(null);
                           }}
                           className="text-[11px] font-medium text-rose-300 hover:underline"

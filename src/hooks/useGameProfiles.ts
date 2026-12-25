@@ -4,6 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import {
+  UserSyncCredentials,
+  hasAnyUserSyncCredentials,
+} from '@/lib/sync/userCredentials';
+import {
   GameId,
   GameProfilesResponse,
   ManualGameProfile,
@@ -60,6 +64,7 @@ function writeManualProfiles(map: ManualProfilesMap): void {
 export interface UseGameProfilesOptions {
   user: User | null;
   canSyncCloud: boolean;
+  userCredentials?: UserSyncCredentials;
 }
 
 export interface UseGameProfilesResult {
@@ -67,7 +72,9 @@ export interface UseGameProfilesResult {
   loadingProfiles: boolean;
   profilesError: string | null;
   canFetchProfiles: boolean;
+  usingPersonalCredentials: boolean;
   refreshProfiles: (force?: boolean) => Promise<void>;
+  clearCachedProfiles: () => void;
   manualProfiles: ManualProfilesMap;
   saveManualProfile: (gameId: GameId, profile: ManualGameProfile) => void;
   clearManualProfile: (gameId: GameId) => void;
@@ -76,6 +83,7 @@ export interface UseGameProfilesResult {
 export function useGameProfiles({
   user,
   canSyncCloud,
+  userCredentials,
 }: UseGameProfilesOptions): UseGameProfilesResult {
   const [profilesData, setProfilesData] = useState<GameProfilesResponse | null>(
     null
@@ -84,9 +92,11 @@ export function useGameProfiles({
   const [profilesError, setProfilesError] = useState<string | null>(null);
   const [manualProfiles, setManualProfiles] = useState<ManualProfilesMap>({});
 
-  const canFetchProfiles = isFirebaseConfigured
+  const usingPersonalCredentials = hasAnyUserSyncCredentials(userCredentials);
+  const canUseOwnerServerSync = isFirebaseConfigured
     ? canSyncCloud && Boolean(user)
     : true;
+  const canFetchProfiles = usingPersonalCredentials || canUseOwnerServerSync;
 
   const fetchProfiles = useCallback(
     async (force = false) => {
@@ -95,16 +105,29 @@ export function useGameProfiles({
       setProfilesError(null);
 
       try {
-        const headers: Record<string, string> = {
-          Accept: 'application/json',
-        };
-        if (isFirebaseConfigured && user) {
-          const idToken = await user.getIdToken();
-          headers.Authorization = `Bearer ${idToken}`;
+        let res: Response;
+        if (usingPersonalCredentials && userCredentials) {
+          res = await fetch('/api/game-profiles', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify(userCredentials),
+            cache: 'no-store',
+          });
+        } else {
+          const headers: Record<string, string> = {
+            Accept: 'application/json',
+          };
+          if (isFirebaseConfigured && user) {
+            const idToken = await user.getIdToken();
+            headers.Authorization = `Bearer ${idToken}`;
+          }
+          const url = force ? '/api/game-profiles?force=1' : '/api/game-profiles';
+          res = await fetch(url, { headers, cache: 'no-store' });
         }
 
-        const url = force ? '/api/game-profiles?force=1' : '/api/game-profiles';
-        const res = await fetch(url, { headers, cache: 'no-store' });
         const json = (await res.json()) as GameProfilesResponse & {
           error?: string;
         };
@@ -127,8 +150,18 @@ export function useGameProfiles({
         setLoadingProfiles(false);
       }
     },
-    [canFetchProfiles, user]
+    [canFetchProfiles, user, usingPersonalCredentials, userCredentials]
   );
+
+  const clearCachedProfiles = useCallback(() => {
+    setProfilesData(null);
+    setProfilesError(null);
+    try {
+      window.localStorage.removeItem(LOCAL_PROFILES_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Muat profil manual saat mount
   useEffect(() => {
@@ -197,7 +230,9 @@ export function useGameProfiles({
     loadingProfiles,
     profilesError,
     canFetchProfiles,
+    usingPersonalCredentials,
     refreshProfiles: fetchProfiles,
+    clearCachedProfiles,
     manualProfiles,
     saveManualProfile,
     clearManualProfile,

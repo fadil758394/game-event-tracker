@@ -12,8 +12,20 @@ import {
   getWeeklyResetWindow,
 } from '../src/lib/resets';
 import { buildRedeemCodeId } from '../scripts/scraper/types';
-import { computePatchStatus, incrementVersion } from '../src/lib/patches';
-import { sanitizeCustomQuickLinks } from '../src/lib/quickLinks';
+import {
+  computePatchStatus,
+  incrementVersion,
+  sanitizePatchOverrides,
+} from '../src/lib/patches';
+import {
+  resolveQuickLinks,
+  sanitizeCustomQuickLinks,
+  sanitizeQuickLinkOverrides,
+} from '../src/lib/quickLinks';
+import {
+  hasAnyUserSyncCredentials,
+  sanitizeUserSyncCredentials,
+} from '../src/lib/sync/userCredentials';
 import {
   DAY_MS,
   WIB_OFFSET_MS,
@@ -430,5 +442,86 @@ test('skport.ts: normalizeEndfieldProfile parses authority level, world level, a
   assert.equal(profile.characters[0]?.rankPrefix, 'P');
   assert.equal(profile.characters[0]?.rank, 2);
 });
+
+test('patches.ts: manual livestreamMs override takes precedence and survives sanitization', () => {
+  const anchorReleaseMs = fromWibDateTimeInput('2026-07-01T10:00');
+  const customLivestreamMs = fromWibDateTimeInput('2026-08-02T19:30');
+  const now = fromWibDateTimeInput('2026-07-10T12:00');
+
+  const sanitized = sanitizePatchOverrides({
+    genshin: {
+      anchorVersion: '6.0',
+      anchorReleaseMs,
+      cycleDays: 42,
+      livestreamMs: customLivestreamMs,
+    },
+  });
+  assert.equal(sanitized.genshin?.livestreamMs, customLivestreamMs);
+
+  const status = computePatchStatus('genshin', now, sanitized);
+  assert.equal(status.currentVersion, '6.0');
+  assert.equal(status.livestreamMs, customLivestreamMs);
+});
+
+test('quickLinks.ts: edit and hide built-in quick links while preserving custom links', () => {
+  const overrides = sanitizeQuickLinkOverrides({
+    edited: {
+      builtin_genshin_wiki: {
+        gameId: 'genshin',
+        label: 'Genshin Wiki ID',
+        url: 'https://genshin-impact.fandom.com/id/wiki/Genshin_Impact_Wiki',
+      },
+      non_existent_id: {
+        gameId: 'all',
+        label: 'Ignored',
+        url: 'https://example.com',
+      },
+    },
+    hiddenIds: ['builtin_hsr_wiki', 'unknown_id'],
+  });
+
+  assert.equal(Object.keys(overrides.edited).length, 1);
+  assert.deepEqual(overrides.hiddenIds, ['builtin_hsr_wiki']);
+
+  const resolved = resolveQuickLinks(
+    [
+      {
+        id: 'custom_1',
+        gameId: 'all',
+        label: 'Paimon.moe',
+        url: 'https://paimon.moe',
+        category: 'custom',
+        isCustom: true,
+      },
+    ],
+    overrides
+  );
+
+  assert.equal(
+    resolved.find((l) => l.id === 'builtin_genshin_wiki')?.label,
+    'Genshin Wiki ID'
+  );
+  assert.equal(
+    resolved.find((l) => l.id === 'builtin_hsr_wiki'),
+    undefined
+  );
+  assert.equal(resolved.find((l) => l.id === 'custom_1')?.label, 'Paimon.moe');
+});
+
+test('userCredentials.ts: sanitizes and detects personal HoYoLAB / SKPORT credentials', () => {
+  const empty = sanitizeUserSyncCredentials({ hoyolabCookie: '   ' });
+  assert.equal(hasAnyUserSyncCredentials(empty), false);
+
+  const valid = sanitizeUserSyncCredentials({
+    hoyolabCookie: ' ltuid_v2=123; ltoken_v2=abc ',
+    genshinUid: ' 800123456 ',
+    skportAccountToken: ' tok_xyz ',
+  });
+  assert.equal(hasAnyUserSyncCredentials(valid), true);
+  assert.equal(valid.hoyolabCookie, 'ltuid_v2=123; ltoken_v2=abc');
+  assert.equal(valid.genshinUid, '800123456');
+  assert.equal(valid.skportAccountToken, 'tok_xyz');
+});
+
 
 

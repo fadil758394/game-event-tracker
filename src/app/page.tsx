@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
+import { AccountConnectModal } from '@/components/AccountConnectModal';
 import { DailyResetPanel } from '@/components/DailyResetPanel';
 import { DailyStreakBar } from '@/components/DailyStreakBar';
 import { EndgameTrackerPanel } from '@/components/EndgameTrackerPanel';
@@ -46,6 +47,7 @@ import { useEndgameTracker } from '@/hooks/useEndgameTracker';
 import { useEvents } from '@/hooks/useEvents';
 import { useGachaPlans } from '@/hooks/useGachaPlans';
 import { useGameProfiles } from '@/hooks/useGameProfiles';
+import { usePatchOverrides } from '@/hooks/usePatchOverrides';
 import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
 import { usePrefarmPlans } from '@/hooks/usePrefarmPlans';
 import { usePullHistory } from '@/hooks/usePullHistory';
@@ -54,16 +56,19 @@ import { useScraperStatus } from '@/hooks/useScraperStatus';
 import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
 import {
-  PATCH_OVERRIDES_STORAGE_KEY,
-  PatchCycleOverride,
-  PatchOverridesMap,
-  sanitizePatchOverrides,
-} from '@/lib/patches';
-import {
+  EMPTY_QUICK_LINK_OVERRIDES,
   QUICK_LINKS_STORAGE_KEY,
+  QUICK_LINK_OVERRIDES_STORAGE_KEY,
+  QuickLinkBuiltinOverrides,
   QuickLinkItem,
   sanitizeCustomQuickLinks,
+  sanitizeQuickLinkOverrides,
 } from '@/lib/quickLinks';
+import {
+  UserSyncCredentials,
+  readUserSyncCredentials,
+  writeUserSyncCredentials,
+} from '@/lib/sync/userCredentials';
 import { DAY_MS } from '@/lib/time';
 import {
   DashboardTab,
@@ -126,6 +131,18 @@ export default function HomePage() {
     replaceAllLocal: replaceLocalEvents,
   } = useEvents(canSyncCloud);
 
+  const [userSyncCredentials, setUserSyncCredentials] =
+    useState<UserSyncCredentials>({});
+  const [connectModalOpen, setConnectModalOpen] = useState<boolean>(false);
+
+  const {
+    overrides: patchOverrides,
+    cloudSyncedGames: patchCloudSyncedGames,
+    saveOverride: handleSavePatchOverride,
+    resetOverride: handleResetPatchOverride,
+    replaceLocalOverrides: replaceLocalPatchOverrides,
+  } = usePatchOverrides(canSyncCloud);
+
   const { statuses: scraperStatuses } = useScraperStatus(canSyncCloud);
   const { checkedMap, toggleTask, markTasksDone } =
     useDailyChecklist(canSyncCloud);
@@ -135,9 +152,11 @@ export default function HomePage() {
     syncError: dailySyncError,
     canFetchSync,
     refreshSync,
+    clearCachedSync,
   } = useDailySync({
     user,
     canSyncCloud,
+    userCredentials: userSyncCredentials,
     onTasksAutoCompleted: (taskIds, syncedAt) => {
       void markTasksDone(taskIds, syncedAt);
     },
@@ -147,13 +166,16 @@ export default function HomePage() {
     loadingProfiles,
     profilesError,
     canFetchProfiles,
+    usingPersonalCredentials,
     refreshProfiles,
+    clearCachedProfiles,
     manualProfiles,
     saveManualProfile,
     clearManualProfile,
   } = useGameProfiles({
     user,
     canSyncCloud,
+    userCredentials: userSyncCredentials,
   });
   const {
     posts: pinnedXPosts,
@@ -202,7 +224,8 @@ export default function HomePage() {
   const [now, setNow] = useState<number>(0);
   const [hiatusGames, setHiatusGames] = useState<GameId[]>([]);
   const [customQuickLinks, setCustomQuickLinks] = useState<QuickLinkItem[]>([]);
-  const [patchOverrides, setPatchOverrides] = useState<PatchOverridesMap>({});
+  const [quickLinkOverrides, setQuickLinkOverrides] =
+    useState<QuickLinkBuiltinOverrides>(EMPTY_QUICK_LINK_OVERRIDES);
   const [selectedGames, setSelectedGames] = useState<GameId[]>([...GAME_ORDER]);
   const [selectedCategories, setSelectedCategories] = useState<EventCategory[]>(
     [...ALL_CATEGORIES]
@@ -230,6 +253,23 @@ export default function HomePage() {
     }, 60);
   }, []);
 
+  const handleSaveUserCredentials = useCallback(
+    (creds: UserSyncCredentials) => {
+      writeUserSyncCredentials(creds);
+      setUserSyncCredentials(readUserSyncCredentials());
+      clearCachedProfiles();
+      clearCachedSync();
+    },
+    [clearCachedProfiles, clearCachedSync]
+  );
+
+  const handleClearUserCredentials = useCallback(() => {
+    writeUserSyncCredentials({});
+    setUserSyncCredentials({});
+    clearCachedProfiles();
+    clearCachedSync();
+  }, [clearCachedProfiles, clearCachedSync]);
+
   const {
     permission: alertPermission,
     prefs: alertPrefs,
@@ -247,6 +287,7 @@ export default function HomePage() {
   useEffect(() => {
     const initialTick = setTimeout(() => {
       setNow(Date.now());
+      setUserSyncCredentials(readUserSyncCredentials());
       try {
         const raw = window.localStorage.getItem(HIATUS_STORAGE_KEY);
         if (raw) {
@@ -271,11 +312,13 @@ export default function HomePage() {
         // ignore
       }
       try {
-        const rawPatches = window.localStorage.getItem(
-          PATCH_OVERRIDES_STORAGE_KEY
+        const rawLinkOverrides = window.localStorage.getItem(
+          QUICK_LINK_OVERRIDES_STORAGE_KEY
         );
-        if (rawPatches) {
-          setPatchOverrides(sanitizePatchOverrides(JSON.parse(rawPatches)));
+        if (rawLinkOverrides) {
+          setQuickLinkOverrides(
+            sanitizeQuickLinkOverrides(JSON.parse(rawLinkOverrides))
+          );
         }
       } catch {
         // ignore
@@ -312,28 +355,68 @@ export default function HomePage() {
     []
   );
 
-  const handleRemoveCustomQuickLink = useCallback((id: string) => {
-    setCustomQuickLinks((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      try {
-        window.localStorage.setItem(
-          QUICK_LINKS_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // ignore
+  const handleEditQuickLink = useCallback(
+    (
+      item: QuickLinkItem,
+      updated: Omit<QuickLinkItem, 'id' | 'category' | 'isCustom'>
+    ) => {
+      if (item.isCustom) {
+        setCustomQuickLinks((prev) => {
+          const next = prev.map((entry) =>
+            entry.id === item.id
+              ? {
+                  ...entry,
+                  gameId: updated.gameId,
+                  label: updated.label,
+                  url: updated.url,
+                }
+              : entry
+          );
+          try {
+            window.localStorage.setItem(
+              QUICK_LINKS_STORAGE_KEY,
+              JSON.stringify(next)
+            );
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+      } else {
+        setQuickLinkOverrides((prev) => {
+          const next: QuickLinkBuiltinOverrides = {
+            ...prev,
+            edited: {
+              ...prev.edited,
+              [item.id]: {
+                gameId: updated.gameId,
+                label: updated.label,
+                url: updated.url,
+              },
+            },
+          };
+          try {
+            window.localStorage.setItem(
+              QUICK_LINK_OVERRIDES_STORAGE_KEY,
+              JSON.stringify(next)
+            );
+          } catch {
+            // ignore
+          }
+          return next;
+        });
       }
-      return next;
-    });
-  }, []);
+    },
+    []
+  );
 
-  const handleSavePatchOverride = useCallback(
-    (gameId: GameId, override: PatchCycleOverride) => {
-      setPatchOverrides((prev) => {
-        const next: PatchOverridesMap = { ...prev, [gameId]: override };
+  const handleDeleteQuickLink = useCallback((item: QuickLinkItem) => {
+    if (item.isCustom) {
+      setCustomQuickLinks((prev) => {
+        const next = prev.filter((entry) => entry.id !== item.id);
         try {
           window.localStorage.setItem(
-            PATCH_OVERRIDES_STORAGE_KEY,
+            QUICK_LINKS_STORAGE_KEY,
             JSON.stringify(next)
           );
         } catch {
@@ -341,24 +424,35 @@ export default function HomePage() {
         }
         return next;
       });
-    },
-    []
-  );
+    } else {
+      setQuickLinkOverrides((prev) => {
+        const nextHidden = prev.hiddenIds.includes(item.id)
+          ? prev.hiddenIds
+          : [...prev.hiddenIds, item.id];
+        const next: QuickLinkBuiltinOverrides = {
+          ...prev,
+          hiddenIds: nextHidden,
+        };
+        try {
+          window.localStorage.setItem(
+            QUICK_LINK_OVERRIDES_STORAGE_KEY,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+  }, []);
 
-  const handleResetPatchOverride = useCallback((gameId: GameId) => {
-    setPatchOverrides((prev) => {
-      const next: PatchOverridesMap = { ...prev };
-      delete next[gameId];
-      try {
-        window.localStorage.setItem(
-          PATCH_OVERRIDES_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+  const handleResetBuiltinQuickLinks = useCallback(() => {
+    setQuickLinkOverrides(EMPTY_QUICK_LINK_OVERRIDES);
+    try {
+      window.localStorage.removeItem(QUICK_LINK_OVERRIDES_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   }, []);
 
   const availableGames = useMemo(
@@ -441,6 +535,7 @@ export default function HomePage() {
         setScraperModalOpen(false);
         setHiddenModalOpen(false);
         setSettingsModalOpen(false);
+        setConnectModalOpen(false);
         return;
       }
 
@@ -628,16 +723,7 @@ export default function HomePage() {
       payload.patchOverrides &&
       Object.keys(payload.patchOverrides).length > 0
     ) {
-      const sanitizedPatches = sanitizePatchOverrides(payload.patchOverrides);
-      setPatchOverrides(sanitizedPatches);
-      try {
-        window.localStorage.setItem(
-          PATCH_OVERRIDES_STORAGE_KEY,
-          JSON.stringify(sanitizedPatches)
-        );
-      } catch {
-        // ignore
-      }
+      replaceLocalPatchOverrides(payload.patchOverrides);
     }
 
     if (mode === 'local') {
@@ -951,8 +1037,11 @@ export default function HomePage() {
                 <QuickLinksBar
                   selectedGames={selectedGames}
                   customLinks={customQuickLinks}
+                  builtinOverrides={quickLinkOverrides}
                   onAddCustomLink={handleAddCustomQuickLink}
-                  onRemoveCustomLink={handleRemoveCustomQuickLink}
+                  onEditLink={handleEditQuickLink}
+                  onDeleteLink={handleDeleteQuickLink}
+                  onResetBuiltinLinks={handleResetBuiltinQuickLinks}
                 />
 
                 <GameProfilePanel
@@ -964,7 +1053,9 @@ export default function HomePage() {
                   loading={loadingProfiles}
                   error={profilesError}
                   canFetch={canFetchProfiles}
+                  usingPersonalCredentials={usingPersonalCredentials}
                   onRefresh={refreshProfiles}
+                  onOpenConnectModal={() => setConnectModalOpen(true)}
                   manualProfiles={manualProfiles}
                   onSaveManualProfile={saveManualProfile}
                   onClearManualProfile={clearManualProfile}
@@ -994,6 +1085,8 @@ export default function HomePage() {
                   selectedGames={selectedGames}
                   events={events}
                   overrides={patchOverrides}
+                  cloudSyncedGames={patchCloudSyncedGames}
+                  isOwner={canSyncCloud}
                   onSaveOverride={handleSavePatchOverride}
                   onResetOverride={handleResetPatchOverride}
                 />
@@ -1016,6 +1109,8 @@ export default function HomePage() {
                     selectedGames={selectedGames}
                     events={events}
                     overrides={patchOverrides}
+                    cloudSyncedGames={patchCloudSyncedGames}
+                    isOwner={canSyncCloud}
                     onSaveOverride={handleSavePatchOverride}
                     onResetOverride={handleResetPatchOverride}
                   />
@@ -1160,6 +1255,16 @@ export default function HomePage() {
           }}
           onImportBackup={handleImportBackup}
           onClose={() => setSettingsModalOpen(false)}
+        />
+      )}
+
+      {connectModalOpen && (
+        <AccountConnectModal
+          initialCredentials={userSyncCredentials}
+          isOwner={canSyncCloud}
+          onSave={handleSaveUserCredentials}
+          onClear={handleClearUserCredentials}
+          onClose={() => setConnectModalOpen(false)}
         />
       )}
     </div>

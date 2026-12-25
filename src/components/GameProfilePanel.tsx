@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  KeyRound,
   Pencil,
   RefreshCw,
   Sparkles,
@@ -34,7 +35,9 @@ interface GameProfilePanelProps {
   loading: boolean;
   error: string | null;
   canFetch: boolean;
+  usingPersonalCredentials?: boolean;
   onRefresh: (force?: boolean) => Promise<void>;
+  onOpenConnectModal: () => void;
   manualProfiles: ManualProfilesMap;
   onSaveManualProfile: (gameId: GameId, profile: ManualGameProfile) => void;
   onClearManualProfile: (gameId: GameId) => void;
@@ -184,7 +187,9 @@ export function GameProfilePanel({
   loading,
   error,
   canFetch,
+  usingPersonalCredentials = false,
   onRefresh,
+  onOpenConnectModal,
   manualProfiles,
   onSaveManualProfile,
   onClearManualProfile,
@@ -497,7 +502,7 @@ export function GameProfilePanel({
                 <p className="mt-1 text-[11px] text-slate-500">
                   {canFetch
                     ? 'Belum ada data profil. Klik Sync Profil untuk memuat.'
-                    : 'Masuk sebagai owner untuk memuat profil otomatis.'}
+                    : 'Klik "Hubungkan Akun" untuk memakai Cookie HoYoLAB / Token SKPORT milikmu.'}
                 </p>
               )}
             </div>
@@ -617,13 +622,18 @@ export function GameProfilePanel({
                 <Sparkles className="h-2.5 w-2.5 text-sky-400" />
                 {connectedCount}/{visibleGameIds.length} Terhubung
               </span>
+              {usingPersonalCredentials && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  Akun Pribadi
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-400" suppressHydrationWarning>
               {profilesData?.syncedAt && now > 0
                 ? `Sinkronisasi profil terakhir ${formatWibTime(profilesData.syncedAt, now)}`
                 : canFetch
                   ? 'Kartu akun, statistik utama, & karakter unggulan dari HoYoLAB dan SKPORT'
-                  : 'Masuk sebagai owner untuk memuat profil akun HoYoLAB & SKPORT'}
+                  : 'Hubungkan Cookie HoYoLAB / Token SKPORT milikmu untuk memuat profil in-game'}
             </p>
           </div>
           <span className="ml-auto rounded-lg p-1 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200">
@@ -635,29 +645,46 @@ export function GameProfilePanel({
           </span>
         </button>
 
-        {canFetch && (
+        <div className="flex items-center gap-2">
           <button
-            id="btn-refresh-profiles"
+            id="btn-connect-accounts"
             type="button"
-            disabled={loading || inCooldown}
-            onClick={() => void onRefresh(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-sky-500/40 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-55"
-            title={
-              inCooldown
-                ? `Cooldown anti-CAPTCHA aktif (${cooldownMin} menit lagi)`
-                : 'Perbarui profil in-game dari HoYoLAB & SKPORT'
-            }
+            onClick={onOpenConnectModal}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 transition hover:border-sky-400/50 hover:bg-sky-500/20 hover:text-white"
+            title="Hubungkan Cookie HoYoLAB & Token SKPORT milikmu sendiri (disimpan lokal di browser)"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <KeyRound className="h-3.5 w-3.5" />
             <span>
-              {loading
-                ? 'Memuat...'
-                : inCooldown
-                  ? `Tunggu ${cooldownMin}m`
-                  : 'Sync Profil'}
+              {usingPersonalCredentials ? 'Kelola Akun' : 'Hubungkan Akun'}
             </span>
           </button>
-        )}
+
+          {canFetch && (
+            <button
+              id="btn-refresh-profiles"
+              type="button"
+              disabled={loading || inCooldown}
+              onClick={() => void onRefresh(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-sky-500/40 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-55"
+              title={
+                inCooldown
+                  ? `Cooldown anti-CAPTCHA aktif (${cooldownMin} menit lagi)`
+                  : 'Perbarui profil in-game dari HoYoLAB & SKPORT'
+              }
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+              />
+              <span>
+                {loading
+                  ? 'Memuat...'
+                  : inCooldown
+                    ? `Tunggu ${cooldownMin}m`
+                    : 'Sync Profil'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (

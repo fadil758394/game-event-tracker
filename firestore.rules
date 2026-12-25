@@ -172,6 +172,23 @@ rules_version = '2';
 //   - createdAt: timestamp (required, UTC)
 //   - updatedAt: timestamp (required, UTC)
 //
+// Collection: patch_overrides
+// Document ID: gameId ('genshin' | 'hsr' | 'endfield' | 'silver_palace')
+// Access:
+//   - read: public (`allow read: if true`) — intentionally public so non-owner
+//     and unauthenticated visitors receive owner-calibrated patch & livestream
+//     schedules in real time; contains zero PII (public game patch metadata only)
+//   - create, update: owner only; `gameId` must be in the 4-game allowlist and
+//     satisfy strict 6-field schema validation
+//   - delete: owner only; `gameId` must be in the 4-game allowlist
+// Fields (5 required, 1 optional; no extraneous fields allowed):
+//   - gameId: string (required, must equal document ID in the 4-game allowlist)
+//   - anchorVersion: string (required, 1..16 chars)
+//   - anchorReleaseAt: timestamp (required, UTC)
+//   - cycleDays: int (required, 14..120)
+//   - livestreamAt: timestamp | null (optional, UTC)
+//   - updatedAt: timestamp (required, UTC)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -627,6 +644,40 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPatchOverride(gameId, data) {
+      let requiredFields = [
+        'gameId',
+        'anchorVersion',
+        'anchorReleaseAt',
+        'cycleDays',
+        'updatedAt'
+      ];
+
+      let allowedFields = [
+        'gameId',
+        'anchorVersion',
+        'anchorReleaseAt',
+        'cycleDays',
+        'livestreamAt',
+        'updatedAt'
+      ];
+
+      return isValidGameId(gameId) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.gameId is string &&
+        data.gameId == gameId &&
+        data.anchorVersion is string &&
+        data.anchorVersion.size() > 0 &&
+        data.anchorVersion.size() <= 16 &&
+        data.anchorReleaseAt is timestamp &&
+        data.cycleDays is int &&
+        data.cycleDays >= 14 &&
+        data.cycleDays <= 120 &&
+        (!('livestreamAt' in data) || isValidNullableTimestamp(data.livestreamAt)) &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -772,6 +823,20 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isOwner();
+    }
+
+    // Patch overrides collection: owner-calibrated patch & livestream schedules.
+    // Intentionally public read (zero PII) so non-owner and unauthenticated
+    // visitors receive live calibrated schedules; writes and deletes are
+    // restricted to the owner and the 4-game allowlist.
+    match /patch_overrides/{gameId} {
+      allow read: if true;
+
+      allow create, update: if isOwner() &&
+        isValidPatchOverride(gameId, request.resource.data);
+
+      allow delete: if isOwner() &&
+        isValidGameId(gameId);
     }
 
     // Default deny for all other collections and subcollections

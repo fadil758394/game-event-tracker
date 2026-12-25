@@ -147,3 +147,95 @@ export function sanitizeCustomQuickLinks(raw: unknown): QuickLinkItem[] {
   }
   return out;
 }
+
+export const QUICK_LINK_OVERRIDES_STORAGE_KEY =
+  'game-event-tracker-quick-link-overrides-v1';
+
+export interface BuiltinQuickLinkEdit {
+  gameId: GameId | 'all';
+  label: string;
+  url: string;
+}
+
+export interface QuickLinkBuiltinOverrides {
+  edited: Record<string, BuiltinQuickLinkEdit>;
+  hiddenIds: string[];
+}
+
+export const EMPTY_QUICK_LINK_OVERRIDES: QuickLinkBuiltinOverrides = {
+  edited: {},
+  hiddenIds: [],
+};
+
+const BUILTIN_IDS = new Set(DEFAULT_QUICK_LINKS.map((item) => item.id));
+const VALID_LINK_GAMES = new Set<string>([
+  'all',
+  'genshin',
+  'hsr',
+  'endfield',
+  'silver_palace',
+]);
+
+export function sanitizeQuickLinkOverrides(
+  raw: unknown
+): QuickLinkBuiltinOverrides {
+  if (!raw || typeof raw !== 'object') {
+    return { edited: {}, hiddenIds: [] };
+  }
+  const obj = raw as {
+    edited?: Record<string, unknown>;
+    hiddenIds?: unknown;
+  };
+
+  const edited: Record<string, BuiltinQuickLinkEdit> = {};
+  if (obj.edited && typeof obj.edited === 'object') {
+    for (const [id, entry] of Object.entries(obj.edited)) {
+      if (!BUILTIN_IDS.has(id) || !entry || typeof entry !== 'object') continue;
+      const e = entry as Partial<BuiltinQuickLinkEdit>;
+      const label =
+        typeof e.label === 'string' ? e.label.trim().slice(0, 60) : '';
+      const url = typeof e.url === 'string' ? e.url.trim().slice(0, 500) : '';
+      const gameId =
+        typeof e.gameId === 'string' && VALID_LINK_GAMES.has(e.gameId)
+          ? (e.gameId as GameId | 'all')
+          : 'all';
+      if (!label || !/^https?:\/\//i.test(url)) continue;
+      edited[id] = { gameId, label, url };
+    }
+  }
+
+  const hiddenIds: string[] = [];
+  if (Array.isArray(obj.hiddenIds)) {
+    for (const id of obj.hiddenIds) {
+      if (typeof id === 'string' && BUILTIN_IDS.has(id) && !hiddenIds.includes(id)) {
+        hiddenIds.push(id);
+      }
+    }
+  }
+
+  return { edited, hiddenIds };
+}
+
+export function resolveQuickLinks(
+  customLinks: QuickLinkItem[],
+  overrides?: QuickLinkBuiltinOverrides
+): QuickLinkItem[] {
+  const hiddenSet = new Set(overrides?.hiddenIds ?? []);
+  const editedMap = overrides?.edited ?? {};
+
+  const builtins = DEFAULT_QUICK_LINKS.filter(
+    (item) => !hiddenSet.has(item.id)
+  ).map((item) => {
+    const patch = editedMap[item.id];
+    if (!patch) return item;
+    return {
+      ...item,
+      gameId: patch.gameId,
+      label: patch.label,
+      url: patch.url,
+    };
+  });
+
+  return [...builtins, ...customLinks];
+}
+

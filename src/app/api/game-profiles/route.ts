@@ -3,6 +3,10 @@ import { fetchHoYoLabProfiles } from '@/lib/sync/hoyolab';
 import { verifyOwnerRequest } from '@/lib/sync/ownerAuth';
 import { fetchEndfieldProfile } from '@/lib/sync/skport';
 import {
+  hasAnyUserSyncCredentials,
+  sanitizeUserSyncCredentials,
+} from '@/lib/sync/userCredentials';
+import {
   GameId,
   GameProfileData,
   GameProfilesResponse,
@@ -126,6 +130,107 @@ export async function GET(req: NextRequest) {
     cached: false,
     nextAllowedSyncAt: nowMs + FORCE_COOLDOWN_MS,
     profiles,
+  };
+
+  return NextResponse.json(payload, {
+    headers: {
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
+
+/**
+ * Mode BYOK (Bring Your Own Keys) untuk akun non-owner:
+ * Kredensial HoYoLAB / SKPORT dikirim dari browser pengguna via body JSON (tidak disimpan di server)
+ * dan TIDAK pernah fallback ke env server milik owner.
+ */
+export async function POST(req: NextRequest) {
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: 'Payload JSON tidak valid.' },
+      { status: 400 }
+    );
+  }
+
+  const creds = sanitizeUserSyncCredentials(rawBody);
+  if (!hasAnyUserSyncCredentials(creds)) {
+    return NextResponse.json(
+      { error: 'Isi minimal Cookie HoYoLAB atau SKPORT ACCOUNT_TOKEN.' },
+      { status: 400 }
+    );
+  }
+
+  const nowMs = Date.now();
+
+  const [hoyoRes, endfieldRes] = await Promise.allSettled([
+    fetchHoYoLabProfiles(nowMs, {
+      cookie: creds.hoyolabCookie,
+      genshinUid: creds.genshinUid,
+      hsrUid: creds.hsrUid,
+    }),
+    fetchEndfieldProfile(nowMs, {
+      accountToken: creds.skportAccountToken,
+      gameRole: creds.skportGameRole,
+    }),
+  ]);
+
+  const genshin: GameProfileData =
+    hoyoRes.status === 'fulfilled'
+      ? hoyoRes.value.genshin
+      : {
+          gameId: 'genshin',
+          status: 'error',
+          errorMessage: 'Gagal mengambil profil HoYoLAB (Genshin).',
+          stats: [],
+          characters: [],
+          fetchedAt: nowMs,
+        };
+
+  const hsr: GameProfileData =
+    hoyoRes.status === 'fulfilled'
+      ? hoyoRes.value.hsr
+      : {
+          gameId: 'hsr',
+          status: 'error',
+          errorMessage: 'Gagal mengambil profil HoYoLAB (HSR).',
+          stats: [],
+          characters: [],
+          fetchedAt: nowMs,
+        };
+
+  const endfield: GameProfileData =
+    endfieldRes.status === 'fulfilled'
+      ? endfieldRes.value
+      : {
+          gameId: 'endfield',
+          status: 'error',
+          errorMessage: 'Gagal mengambil profil SKPORT (Endfield).',
+          stats: [],
+          characters: [],
+          fetchedAt: nowMs,
+        };
+
+  const silverPalace: GameProfileData = {
+    gameId: 'silver_palace',
+    status: 'unsupported',
+    stats: [],
+    characters: [],
+    fetchedAt: nowMs,
+  };
+
+  const payload: GameProfilesResponse = {
+    syncedAt: nowMs,
+    cached: false,
+    nextAllowedSyncAt: nowMs + FORCE_COOLDOWN_MS,
+    profiles: {
+      genshin,
+      hsr,
+      endfield,
+      silver_palace: silverPalace,
+    },
   };
 
   return NextResponse.json(payload, {

@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { fetchHoYoLabStatuses } from '@/lib/sync/hoyolab';
 import { verifyOwnerRequest } from '@/lib/sync/ownerAuth';
 import { fetchEndfieldStatus } from '@/lib/sync/skport';
+import {
+  hasAnyUserSyncCredentials,
+  sanitizeUserSyncCredentials,
+} from '@/lib/sync/userCredentials';
 import { DailySyncResponse, GameDailyAccountStatus, GameId } from '@/types/event';
 
 /** Cache & cooldown minimal 5 menit agar aman dari CAPTCHA HoYoLAB & rate limit */
@@ -108,6 +112,99 @@ export async function GET(req: NextRequest) {
     cached: false,
     nextAllowedSyncAt: nowMs + CACHE_TTL_MS,
     games,
+  };
+
+  return NextResponse.json(payload, {
+    headers: {
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
+
+/**
+ * Mode BYOK (Bring Your Own Keys) untuk akun non-owner:
+ * Memungkinkan pengunjung menyinkronkan stamina & daily notes dengan Cookie HoYoLAB / Token SKPORT
+ * milik mereka sendiri tanpa menyimpan kredensial di server.
+ */
+export async function POST(req: NextRequest) {
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: 'Payload JSON tidak valid.' },
+      { status: 400 }
+    );
+  }
+
+  const creds = sanitizeUserSyncCredentials(rawBody);
+  if (!hasAnyUserSyncCredentials(creds)) {
+    return NextResponse.json(
+      { error: 'Isi minimal Cookie HoYoLAB atau SKPORT ACCOUNT_TOKEN.' },
+      { status: 400 }
+    );
+  }
+
+  const nowMs = Date.now();
+
+  const [hoyoRes, endfieldRes] = await Promise.allSettled([
+    fetchHoYoLabStatuses(nowMs, {
+      cookie: creds.hoyolabCookie,
+      genshinUid: creds.genshinUid,
+      hsrUid: creds.hsrUid,
+    }),
+    fetchEndfieldStatus(nowMs, {
+      accountToken: creds.skportAccountToken,
+      gameRole: creds.skportGameRole,
+    }),
+  ]);
+
+  const genshin: GameDailyAccountStatus =
+    hoyoRes.status === 'fulfilled'
+      ? hoyoRes.value.genshin
+      : {
+          gameId: 'genshin',
+          status: 'error',
+          errorMessage: 'Gagal sinkronisasi HoYoLAB (Genshin).',
+          fetchedAt: nowMs,
+        };
+
+  const hsr: GameDailyAccountStatus =
+    hoyoRes.status === 'fulfilled'
+      ? hoyoRes.value.hsr
+      : {
+          gameId: 'hsr',
+          status: 'error',
+          errorMessage: 'Gagal sinkronisasi HoYoLAB (HSR).',
+          fetchedAt: nowMs,
+        };
+
+  const endfield: GameDailyAccountStatus =
+    endfieldRes.status === 'fulfilled'
+      ? endfieldRes.value
+      : {
+          gameId: 'endfield',
+          status: 'error',
+          errorMessage: 'Gagal sinkronisasi SKPORT (Endfield).',
+          fetchedAt: nowMs,
+        };
+
+  const silverPalace: GameDailyAccountStatus = {
+    gameId: 'silver_palace',
+    status: 'unsupported',
+    fetchedAt: nowMs,
+  };
+
+  const payload: DailySyncResponse = {
+    syncedAt: nowMs,
+    cached: false,
+    nextAllowedSyncAt: nowMs + CACHE_TTL_MS,
+    games: {
+      genshin,
+      hsr,
+      endfield,
+      silver_palace: silverPalace,
+    },
   };
 
   return NextResponse.json(payload, {

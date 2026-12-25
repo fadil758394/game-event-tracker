@@ -17,6 +17,11 @@ interface SkportBindingRole {
   serverName?: string;
 }
 
+export interface SkportCredentials {
+  accountToken?: string;
+  gameRole?: string;
+}
+
 interface SkportBindingResponse {
   code?: number;
   message?: string;
@@ -237,14 +242,15 @@ async function authenticateSkport(
 
 async function resolveEndfieldRole(
   cred: string,
-  salt: string
+  salt: string,
+  overrideGameRole?: string
 ): Promise<{
   roleId: string;
   serverId: string;
   nickname?: string;
   serverName?: string;
 }> {
-  const overrideRole = process.env.SKPORT_GAME_ROLE?.trim();
+  const overrideRole = overrideGameRole?.trim();
   if (overrideRole) {
     const parts = overrideRole.split('_');
     if (parts.length === 3 && parts[1] && parts[2]) {
@@ -289,11 +295,22 @@ async function resolveEndfieldRole(
 
 /**
  * Mengambil status Sanity & Daily Missions Arknights: Endfield dari SKPORT API.
+ * Jika `credentials` diberikan (mode BYOK non-owner), hanya kredensial tersebut yang dipakai
+ * dan TIDAK pernah fallback ke env server.
  */
 export async function fetchEndfieldStatus(
-  nowMs: number
+  nowMs: number,
+  credentials?: SkportCredentials
 ): Promise<GameDailyAccountStatus> {
-  const rawToken = process.env.SKPORT_ACCOUNT_TOKEN?.trim();
+  const rawToken =
+    credentials !== undefined
+      ? credentials.accountToken?.trim()
+      : process.env.SKPORT_ACCOUNT_TOKEN?.trim();
+  const overrideGameRole =
+    credentials !== undefined
+      ? credentials.gameRole?.trim()
+      : process.env.SKPORT_GAME_ROLE?.trim();
+
   if (!rawToken) {
     return {
       gameId: 'endfield',
@@ -305,7 +322,7 @@ export async function fetchEndfieldStatus(
   try {
     const accountToken = normalizeAccountToken(rawToken);
     const { cred, salt } = await authenticateSkport(accountToken);
-    const role = await resolveEndfieldRole(cred, salt);
+    const role = await resolveEndfieldRole(cred, salt, overrideGameRole);
 
     const path = '/api/v1/game/endfield/card/detail';
     const query = `roleId=${encodeURIComponent(role.roleId)}&serverId=${encodeURIComponent(role.serverId)}`;
@@ -489,9 +506,22 @@ export function normalizeEndfieldProfile(params: {
 
 /**
  * Mengambil profil in-game & daftar operator Arknights: Endfield dari SKPORT API.
+ * Jika `credentials` diberikan (mode BYOK non-owner), hanya kredensial tersebut yang dipakai
+ * dan TIDAK pernah fallback ke env server.
  */
-export async function fetchEndfieldProfile(nowMs: number): Promise<GameProfileData> {
-  const rawToken = process.env.SKPORT_ACCOUNT_TOKEN?.trim();
+export async function fetchEndfieldProfile(
+  nowMs: number,
+  credentials?: SkportCredentials
+): Promise<GameProfileData> {
+  const rawToken =
+    credentials !== undefined
+      ? credentials.accountToken?.trim()
+      : process.env.SKPORT_ACCOUNT_TOKEN?.trim();
+  const overrideGameRole =
+    credentials !== undefined
+      ? credentials.gameRole?.trim()
+      : process.env.SKPORT_GAME_ROLE?.trim();
+
   if (!rawToken) {
     return {
       gameId: 'endfield',
@@ -505,7 +535,7 @@ export async function fetchEndfieldProfile(nowMs: number): Promise<GameProfileDa
   try {
     const accountToken = normalizeAccountToken(rawToken);
     const { cred, salt } = await authenticateSkport(accountToken);
-    const role = await resolveEndfieldRole(cred, salt);
+    const role = await resolveEndfieldRole(cred, salt, overrideGameRole);
 
     const path = '/api/v1/game/endfield/card/detail';
     const query = `roleId=${encodeURIComponent(role.roleId)}&serverId=${encodeURIComponent(role.serverId)}`;
