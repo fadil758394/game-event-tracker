@@ -291,6 +291,11 @@ export function RedeemCodesPanel({
                         <span className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`} />
                         {game.shortName}
                       </span>
+                      {item.id.startsWith('auto_') && (
+                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                          Auto
+                        </span>
+                      )}
                       {isExpired ? (
                         <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
                           Kedaluwarsa
@@ -365,10 +370,13 @@ export function RedeemCodesPanel({
                     href={redeemHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => {
+                      void handleCopy(item);
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300 transition hover:bg-sky-500/20"
                   >
                     <ExternalLink className="h-3 w-3" />
-                    <span>Klaim</span>
+                    <span>Salin &amp; Klaim</span>
                   </a>
 
                   <button

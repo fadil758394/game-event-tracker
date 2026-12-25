@@ -2,15 +2,18 @@ import {
   getAdminFirestore,
   recordScraperStatus,
   safeUpsertGameEvents,
+  safeUpsertRedeemCodes,
 } from './firebaseAdmin';
 import {
   ScraperFailureItem,
   runUrgentEventNotifications,
+  sendNewRedeemCodeNotifications,
   sendScraperErrorNotifications,
 } from './notifier';
 import { scrapeEndfield } from './sources/endfield';
 import { scrapeGenshin } from './sources/genshin';
 import { scrapeHsr } from './sources/hsr';
+import { scrapeAllRedeemCodes } from './sources/redeemCodes';
 import { scrapeSilverPalace } from './sources/silverPalace';
 import { GameId, ScrapedEvent, ScraperRunResult } from './types';
 
@@ -114,8 +117,48 @@ async function main() {
   }
 
   console.log(
-    `\n[Scraper] Selesai: ${successCount}/${SCRAPERS.length} sumber berhasil.`
+    `\n[Scraper] Selesai: ${successCount}/${SCRAPERS.length} sumber event berhasil.`
   );
+
+  // Jalankan auto-scraper kode redeem secara independen (tidak menggagalkan sync event)
+  try {
+    const redeemReport = await scrapeAllRedeemCodes();
+    for (const err of redeemReport.errors) {
+      console.warn(
+        `⚠️  [Redeem Scraper][${err.gameId}] Gagal: ${err.message}`
+      );
+    }
+
+    if (redeemReport.codes.length > 0) {
+      console.log(
+        `🎁 [Redeem Scraper] Menemukan ${redeemReport.codes.length} kode redeem aktif.`
+      );
+      if (DRY_RUN) {
+        redeemReport.codes.slice(0, 6).forEach((item) => {
+          console.log(
+            `   • [${item.gameId}] ${item.code} — ${item.rewards.slice(0, 70)}`
+          );
+        });
+      } else if (db) {
+        const { syncedCount, newCodes } = await safeUpsertRedeemCodes(
+          db,
+          redeemReport.codes
+        );
+        console.log(
+          `   ↳ Kode redeem tersinkron: ${syncedCount} (${newCodes.length} kode baru).`
+        );
+        if (newCodes.length > 0) {
+          await sendNewRedeemCodeNotifications(newCodes);
+        }
+      }
+    } else {
+      console.log('ℹ️  [Redeem Scraper] Tidak ada kode redeem aktif baru terdeteksi.');
+    }
+  } catch (err) {
+    console.warn(
+      `⚠️  [Redeem Scraper] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
 
   if (!DRY_RUN && db) {
     const failures: ScraperFailureItem[] = results

@@ -2,6 +2,8 @@
 
 import { ChangeEvent, useRef, useState } from 'react';
 import {
+  Bell,
+  BellOff,
   Download,
   Eye,
   EyeOff,
@@ -10,8 +12,14 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {
+  BrowserAlertPermission,
+  BrowserAlertPrefs,
+} from '@/hooks/useBrowserAlerts';
 import { EndgameProgressMap } from '@/hooks/useEndgameTracker';
 import { GAME_ORDER, GAMES } from '@/lib/games';
+import { PatchOverridesMap, sanitizePatchOverrides } from '@/lib/patches';
+import { QuickLinkItem, sanitizeCustomQuickLinks } from '@/lib/quickLinks';
 import {
   GachaPlan,
   GameEvent,
@@ -29,12 +37,19 @@ export interface AppBackupPayload {
   endgameProgress: EndgameProgressMap;
   pinnedXPosts: PinnedXPost[];
   hiatusGames: GameId[];
+  customQuickLinks?: QuickLinkItem[];
+  patchOverrides?: PatchOverridesMap;
 }
 
 interface SettingsBackupModalProps {
   mode: 'firestore' | 'local';
   hiatusGames: GameId[];
   onToggleHiatusGame: (gameId: GameId) => void;
+  alertPermission: BrowserAlertPermission;
+  alertPrefs: BrowserAlertPrefs;
+  onToggleAlert: () => Promise<boolean>;
+  onUpdateAlertPrefs: (patch: Partial<BrowserAlertPrefs>) => void;
+  onTestAlert: () => Promise<boolean>;
   backupData: Omit<AppBackupPayload, 'version' | 'exportedAt'>;
   onImportBackup: (payload: AppBackupPayload) => Promise<string>;
   onClose: () => void;
@@ -52,6 +67,11 @@ export function SettingsBackupModal({
   mode,
   hiatusGames,
   onToggleHiatusGame,
+  alertPermission,
+  alertPrefs,
+  onToggleAlert,
+  onUpdateAlertPrefs,
+  onTestAlert,
   backupData,
   onImportBackup,
   onClose,
@@ -62,6 +82,7 @@ export function SettingsBackupModal({
     message: string;
   } | null>(null);
   const [importing, setImporting] = useState(false);
+  const [testAlertStatus, setTestAlertStatus] = useState<string | null>(null);
 
   const handleExportJson = () => {
     const payload: AppBackupPayload = {
@@ -111,6 +132,8 @@ export function SettingsBackupModal({
         hiatusGames: Array.isArray(parsed.hiatusGames)
           ? parsed.hiatusGames
           : [],
+        customQuickLinks: sanitizeCustomQuickLinks(parsed.customQuickLinks),
+        patchOverrides: sanitizePatchOverrides(parsed.patchOverrides),
       });
       setImportStatus({ ok: true, message });
     } catch (err) {
@@ -221,7 +244,118 @@ export function SettingsBackupModal({
           </div>
         </div>
 
-        {/* Section 2: Backup & Import JSON */}
+        {/* Section 2: Notifikasi Browser / PWA */}
+        <div className="mt-4 rounded-xl border border-slate-800/90 bg-[#0c1018] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-200">
+                Notifikasi Browser / PWA (Stamina &amp; Event)
+              </h4>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Pengingat lokal saat tab/PWA terbuka sebelum stamina penuh atau event berakhir.
+              </p>
+            </div>
+
+            {alertPermission !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={() => void onToggleAlert()}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition ${
+                  alertPrefs.enabled && alertPermission === 'granted'
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                }`}
+              >
+                {alertPrefs.enabled && alertPermission === 'granted' ? (
+                  <>
+                    <Bell className="h-3.5 w-3.5" />
+                    Aktif
+                  </>
+                ) : (
+                  <>
+                    <BellOff className="h-3.5 w-3.5" />
+                    Nonaktif
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          {alertPermission === 'unsupported' ? (
+            <p className="mt-2 text-[11px] text-slate-500">
+              Browser ini tidak mendukung Web Notifications API.
+            </p>
+          ) : alertPermission === 'denied' ? (
+            <p className="mt-2 text-[11px] text-rose-300">
+              Izin notifikasi diblokir browser. Buka pengaturan izin situs di browser untuk mengaktifkannya kembali.
+            </p>
+          ) : (
+            <div className="mt-3 space-y-2.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                  <span>Ingatkan Stamina Sebelum Penuh</span>
+                  <select
+                    value={alertPrefs.staminaLeadMinutes}
+                    onChange={(e) =>
+                      onUpdateAlertPrefs({
+                        staminaLeadMinutes: Number(e.target.value),
+                      })
+                    }
+                    className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500/60"
+                  >
+                    <option value={30}>30 menit sebelumnya</option>
+                    <option value={60}>1 jam sebelumnya</option>
+                    <option value={120}>2 jam sebelumnya</option>
+                    <option value={180}>3 jam sebelumnya</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                  <span>Ingatkan Event Sebelum Habis</span>
+                  <select
+                    value={alertPrefs.eventLeadHours}
+                    onChange={(e) =>
+                      onUpdateAlertPrefs({
+                        eventLeadHours: Number(e.target.value),
+                      })
+                    }
+                    className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500/60"
+                  >
+                    <option value={1}>1 jam sebelumnya</option>
+                    <option value={3}>3 jam sebelumnya</option>
+                    <option value={6}>6 jam sebelumnya</option>
+                    <option value={12}>12 jam sebelumnya</option>
+                    <option value={24}>24 jam sebelumnya</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await onTestAlert();
+                    setTestAlertStatus(
+                      ok
+                        ? 'Notifikasi tes terkirim!'
+                        : 'Izin notifikasi belum diberikan.'
+                    );
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800"
+                >
+                  Tes Notifikasi
+                </button>
+                {testAlertStatus && (
+                  <span className="text-[11px] text-sky-300">
+                    {testAlertStatus}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section 3: Backup & Import JSON */}
         <div className="mt-4 rounded-xl border border-slate-800/90 bg-[#0c1018] p-3.5">
           <h4 className="text-xs font-bold text-slate-200">
             Backup &amp; Restore Data (JSON)

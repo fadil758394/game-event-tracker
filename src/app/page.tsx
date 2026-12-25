@@ -20,7 +20,10 @@ import { FilterBar } from '@/components/FilterBar';
 import { GachaPlannerPanel } from '@/components/GachaPlannerPanel';
 import { Header } from '@/components/Header';
 import { HiddenEventsModal } from '@/components/HiddenEventsModal';
+import { MobileBottomNav } from '@/components/MobileBottomNav';
+import { PatchCyclePanel } from '@/components/PatchCyclePanel';
 import { PriorityPanel } from '@/components/PriorityPanel';
+import { QuickLinksBar } from '@/components/QuickLinksBar';
 import { RedeemCodesPanel } from '@/components/RedeemCodesPanel';
 import { ScraperStatusModal } from '@/components/ScraperStatusModal';
 import {
@@ -28,8 +31,10 @@ import {
   SettingsBackupModal,
 } from '@/components/SettingsBackupModal';
 import { TimelineGantt } from '@/components/TimelineGantt';
+import { TodayFocusStrip } from '@/components/TodayFocusStrip';
 import { XFeedPanel } from '@/components/XFeedPanel';
 import { useAuth } from '@/hooks/useAuth';
+import { useBrowserAlerts } from '@/hooks/useBrowserAlerts';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
 import { useDailySync } from '@/hooks/useDailySync';
 import { useEndgameTracker } from '@/hooks/useEndgameTracker';
@@ -40,6 +45,18 @@ import { useRedeemCodes } from '@/hooks/useRedeemCodes';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
 import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
+import {
+  PATCH_OVERRIDES_STORAGE_KEY,
+  PatchCycleOverride,
+  PatchOverridesMap,
+  sanitizePatchOverrides,
+} from '@/lib/patches';
+import {
+  QUICK_LINKS_STORAGE_KEY,
+  QuickLinkItem,
+  sanitizeCustomQuickLinks,
+} from '@/lib/quickLinks';
+import { DAY_MS } from '@/lib/time';
 import {
   DashboardTab,
   EventCategory,
@@ -148,6 +165,8 @@ export default function HomePage() {
 
   const [now, setNow] = useState<number>(0);
   const [hiatusGames, setHiatusGames] = useState<GameId[]>([]);
+  const [customQuickLinks, setCustomQuickLinks] = useState<QuickLinkItem[]>([]);
+  const [patchOverrides, setPatchOverrides] = useState<PatchOverridesMap>({});
   const [selectedGames, setSelectedGames] = useState<GameId[]>([...GAME_ORDER]);
   const [selectedCategories, setSelectedCategories] = useState<EventCategory[]>(
     [...ALL_CATEGORIES]
@@ -161,6 +180,19 @@ export default function HomePage() {
   const [scraperModalOpen, setScraperModalOpen] = useState<boolean>(false);
   const [hiddenModalOpen, setHiddenModalOpen] = useState<boolean>(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
+
+  const {
+    permission: alertPermission,
+    prefs: alertPrefs,
+    toggleEnabled: handleToggleBrowserAlert,
+    updatePrefs: handleUpdateAlertPrefs,
+    sendTestNotification: handleTestBrowserAlert,
+  } = useBrowserAlerts({
+    now,
+    selectedGames,
+    events,
+    syncData,
+  });
 
   // Real-time 1-second ticker untuk countdown WIB (dimulai di client setelah mount)
   useEffect(() => {
@@ -181,12 +213,103 @@ export default function HomePage() {
       } catch {
         // ignore
       }
+      try {
+        const rawLinks = window.localStorage.getItem(QUICK_LINKS_STORAGE_KEY);
+        if (rawLinks) {
+          setCustomQuickLinks(sanitizeCustomQuickLinks(JSON.parse(rawLinks)));
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        const rawPatches = window.localStorage.getItem(
+          PATCH_OVERRIDES_STORAGE_KEY
+        );
+        if (rawPatches) {
+          setPatchOverrides(sanitizePatchOverrides(JSON.parse(rawPatches)));
+        }
+      } catch {
+        // ignore
+      }
     }, 0);
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => {
       clearTimeout(initialTick);
       clearInterval(timer);
     };
+  }, []);
+
+  const handleAddCustomQuickLink = useCallback(
+    (link: Omit<QuickLinkItem, 'id' | 'category' | 'isCustom'>) => {
+      setCustomQuickLinks((prev) => {
+        const newItem: QuickLinkItem = {
+          ...link,
+          id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          category: 'custom',
+          isCustom: true,
+        };
+        const next: QuickLinkItem[] = [...prev, newItem].slice(0, 30);
+        try {
+          window.localStorage.setItem(
+            QUICK_LINKS_STORAGE_KEY,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleRemoveCustomQuickLink = useCallback((id: string) => {
+    setCustomQuickLinks((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      try {
+        window.localStorage.setItem(
+          QUICK_LINKS_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSavePatchOverride = useCallback(
+    (gameId: GameId, override: PatchCycleOverride) => {
+      setPatchOverrides((prev) => {
+        const next: PatchOverridesMap = { ...prev, [gameId]: override };
+        try {
+          window.localStorage.setItem(
+            PATCH_OVERRIDES_STORAGE_KEY,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleResetPatchOverride = useCallback((gameId: GameId) => {
+    setPatchOverrides((prev) => {
+      const next: PatchOverridesMap = { ...prev };
+      delete next[gameId];
+      try {
+        window.localStorage.setItem(
+          PATCH_OVERRIDES_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   }, []);
 
   const availableGames = useMemo(
@@ -439,6 +562,35 @@ export default function HomePage() {
       }
     }
 
+    if (payload.customQuickLinks && payload.customQuickLinks.length > 0) {
+      const sanitizedLinks = sanitizeCustomQuickLinks(payload.customQuickLinks);
+      setCustomQuickLinks(sanitizedLinks);
+      try {
+        window.localStorage.setItem(
+          QUICK_LINKS_STORAGE_KEY,
+          JSON.stringify(sanitizedLinks)
+        );
+      } catch {
+        // ignore
+      }
+    }
+
+    if (
+      payload.patchOverrides &&
+      Object.keys(payload.patchOverrides).length > 0
+    ) {
+      const sanitizedPatches = sanitizePatchOverrides(payload.patchOverrides);
+      setPatchOverrides(sanitizedPatches);
+      try {
+        window.localStorage.setItem(
+          PATCH_OVERRIDES_STORAGE_KEY,
+          JSON.stringify(sanitizedPatches)
+        );
+      } catch {
+        // ignore
+      }
+    }
+
     if (mode === 'local') {
       if (payload.events.length > 0) replaceLocalEvents(payload.events);
       if (payload.redeemCodes.length > 0)
@@ -503,6 +655,27 @@ export default function HomePage() {
     return `Import Firestore selesai (${importedEvents} event manual, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan).`;
   };
 
+  const urgentBadgeCount = useMemo(() => {
+    if (now <= 0) return 0;
+    return events.filter(
+      (ev) =>
+        selectedGames.includes(ev.gameId) &&
+        !ev.completed &&
+        ev.endTime > now &&
+        ev.endTime - now <= DAY_MS
+    ).length;
+  }, [events, now, selectedGames]);
+
+  const redeemBadgeCount = useMemo(() => {
+    if (now <= 0) return 0;
+    return redeemCodes.filter(
+      (c) =>
+        selectedGames.includes(c.gameId) &&
+        !c.claimed &&
+        (!c.expiresAt || c.expiresAt > now)
+    ).length;
+  }, [now, redeemCodes, selectedGames]);
+
   const currentHref =
     typeof window !== 'undefined' ? window.location.href : '/';
 
@@ -512,7 +685,7 @@ export default function HomePage() {
   const showFeed = activeTab === 'all' || activeTab === 'feed';
 
   return (
-    <div className="min-h-screen bg-[#090b10] pb-14">
+    <div className="min-h-screen bg-[#090b10] pb-24 md:pb-14">
       <Header
         now={now}
         mode={mode}
@@ -636,10 +809,10 @@ export default function HomePage() {
           onOpenHiddenEvents={() => setHiddenModalOpen(true)}
         />
 
-        {/* Navigation Tabs (memudahkan navigasi cepat di HP/PWA maupun Desktop) */}
+        {/* Navigation Tabs (Desktop; di mobile digantikan oleh MobileBottomNav) */}
         <nav
           aria-label="Tab bagian dashboard"
-          className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-800/80 bg-[#11151f] p-1.5"
+          className="hidden items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-800/80 bg-[#11151f] p-1.5 md:flex"
         >
           {DASHBOARD_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -671,8 +844,28 @@ export default function HomePage() {
           </div>
         ) : (
           <>
+            <TodayFocusStrip
+              now={now}
+              selectedGames={selectedGames}
+              events={events}
+              redeemCodes={redeemCodes}
+              checkedMap={checkedMap}
+              syncData={syncData}
+              alertEnabled={alertPrefs.enabled}
+              alertPermission={alertPermission}
+              onToggleAlert={handleToggleBrowserAlert}
+              onNavigateTab={setActiveTab}
+            />
+
             {showOverview && (
               <>
+                <QuickLinksBar
+                  selectedGames={selectedGames}
+                  customLinks={customQuickLinks}
+                  onAddCustomLink={handleAddCustomQuickLink}
+                  onRemoveCustomLink={handleRemoveCustomQuickLink}
+                />
+
                 <DailyResetPanel
                   now={now}
                   selectedGames={selectedGames}
@@ -692,6 +885,15 @@ export default function HomePage() {
                   onSelectEvent={(ev) => setDetailEventId(ev.id)}
                 />
 
+                <PatchCyclePanel
+                  now={now}
+                  selectedGames={selectedGames}
+                  events={events}
+                  overrides={patchOverrides}
+                  onSaveOverride={handleSavePatchOverride}
+                  onResetOverride={handleResetPatchOverride}
+                />
+
                 <EndgameTrackerPanel
                   now={now}
                   selectedGames={selectedGames}
@@ -703,13 +905,25 @@ export default function HomePage() {
             )}
 
             {showTimeline && (
-              <TimelineGantt
-                events={visibleTimelineEvents}
-                selectedGames={selectedGames}
-                now={now}
-                onSelectEvent={(ev) => setDetailEventId(ev.id)}
-                onToggleComplete={toggleComplete}
-              />
+              <>
+                {activeTab === 'timeline' && (
+                  <PatchCyclePanel
+                    now={now}
+                    selectedGames={selectedGames}
+                    events={events}
+                    overrides={patchOverrides}
+                    onSaveOverride={handleSavePatchOverride}
+                    onResetOverride={handleResetPatchOverride}
+                  />
+                )}
+                <TimelineGantt
+                  events={visibleTimelineEvents}
+                  selectedGames={selectedGames}
+                  now={now}
+                  onSelectEvent={(ev) => setDetailEventId(ev.id)}
+                  onToggleComplete={toggleComplete}
+                />
+              </>
             )}
 
             {showPlanner && (
@@ -750,6 +964,13 @@ export default function HomePage() {
           </>
         )}
       </main>
+
+      <MobileBottomNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        urgentBadgeCount={urgentBadgeCount}
+        redeemBadgeCount={redeemBadgeCount}
+      />
 
       <EventDetailModal
         event={selectedDetailEvent}
@@ -797,6 +1018,11 @@ export default function HomePage() {
           mode={mode}
           hiatusGames={hiatusGames}
           onToggleHiatusGame={handleToggleHiatusGame}
+          alertPermission={alertPermission}
+          alertPrefs={alertPrefs}
+          onToggleAlert={handleToggleBrowserAlert}
+          onUpdateAlertPrefs={handleUpdateAlertPrefs}
+          onTestAlert={handleTestBrowserAlert}
           backupData={{
             events: [...events, ...hiddenEvents],
             redeemCodes,
@@ -804,6 +1030,8 @@ export default function HomePage() {
             endgameProgress: endgameProgressMap,
             pinnedXPosts,
             hiatusGames,
+            customQuickLinks,
+            patchOverrides,
           }}
           onImportBackup={handleImportBackup}
           onClose={() => setSettingsModalOpen(false)}

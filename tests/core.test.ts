@@ -11,6 +11,9 @@ import {
   getDailyResetWindow,
   getWeeklyResetWindow,
 } from '../src/lib/resets';
+import { buildRedeemCodeId } from '../scripts/scraper/types';
+import { computePatchStatus, incrementVersion } from '../src/lib/patches';
+import { sanitizeCustomQuickLinks } from '../src/lib/quickLinks';
 import {
   DAY_MS,
   WIB_OFFSET_MS,
@@ -165,4 +168,41 @@ test('games.ts & calendar.ts: redeem URL builder and bulk ICS export', () => {
   assert.match(ics, /BEGIN:VCALENDAR/);
   assert.match(ics, /SUMMARY:\[HSR\] Test Event/);
   assert.match(ics, /END:VCALENDAR/);
+});
+
+test('patches.ts: incrementVersion wraps major version and computes Phase 1/2', () => {
+  assert.equal(incrementVersion('5.3', 5, 8), '5.8');
+  assert.equal(incrementVersion('5.3', 6, 8), '6.0');
+  assert.equal(incrementVersion('3.0', 2, 7), '3.2');
+
+  const anchorMs = Date.UTC(2026, 0, 1, 3, 0, 0); // 1 Jan 2026 10:00 WIB
+  const day10 = computePatchStatus('genshin', anchorMs + 10 * DAY_MS, {
+    genshin: { anchorVersion: '6.3', anchorReleaseMs: anchorMs, cycleDays: 42 },
+  });
+  assert.equal(day10.currentVersion, '6.3');
+  assert.equal(day10.nextVersion, '6.4');
+  assert.equal(day10.currentPhase, 1);
+
+  const day25 = computePatchStatus('genshin', anchorMs + 25 * DAY_MS, {
+    genshin: { anchorVersion: '6.3', anchorReleaseMs: anchorMs, cycleDays: 42 },
+  });
+  assert.equal(day25.currentVersion, '6.3');
+  assert.equal(day25.currentPhase, 2);
+});
+
+test('quickLinks.ts & scraper types: sanitize custom links and build deterministic redeem IDs', () => {
+  const sanitized = sanitizeCustomQuickLinks([
+    { id: 'c1', gameId: 'genshin', label: 'Paimon.moe', url: 'https://paimon.moe' },
+    { id: 'bad', gameId: 'genshin', label: 'XSS', url: 'javascript:alert(1)' },
+    { id: 'empty', gameId: 'hsr', label: '', url: 'https://example.com' },
+  ]);
+  assert.equal(sanitized.length, 1);
+  assert.equal(sanitized[0].label, 'Paimon.moe');
+  assert.equal(sanitized[0].isCustom, true);
+
+  assert.equal(
+    buildRedeemCodeId('genshin', '  genshin-gift! '),
+    'auto_genshin_GENSHIN-GIFT'
+  );
+  assert.equal(buildRedeemCodeId('hsr', 'starrailgift'), 'auto_hsr_STARRAILGIFT');
 });

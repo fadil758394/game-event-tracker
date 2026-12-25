@@ -1,6 +1,11 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { Firestore, Timestamp, getFirestore } from 'firebase-admin/firestore';
-import { GameId, ScrapedEvent, ScraperRunResult } from './types';
+import {
+  GameId,
+  ScrapedEvent,
+  ScrapedRedeemCode,
+  ScraperRunResult,
+} from './types';
 
 let adminDb: Firestore | null = null;
 
@@ -150,4 +155,100 @@ export async function recordScraperStatus(
   }
 
   await ref.set(payload, { merge: true });
+}
+
+export interface RedeemUpsertResult {
+  syncedCount: number;
+  newCodes: ScrapedRedeemCode[];
+}
+
+/**
+ * Upsert aman kode redeem hasil scraper ke koleksi `redeem_codes`:
+ * - Menulis tepat 9 field sesuai skema ketat `firestore.rules`.
+ * - Tidak pernah menimpa status `claimed` / `claimedAt` milik pengguna.
+ * - Tidak menduplikasi kode yang sudah diinput manual dengan (gameId, code) sama.
+ */
+export async function safeUpsertRedeemCodes(
+  db: Firestore,
+  codes: ScrapedRedeemCode[]
+): Promise<RedeemUpsertResult> {
+  if (codes.length === 0) {
+    return { syncedCount: 0, newCodes: [] };
+  }
+
+  const nowTs = Timestamp.now();
+  const existingSnapshot = await db.collection('redeem_codes').get();
+
+  const existingById = new Map<string, FirebaseFirestore.DocumentData>();
+  const existingKeySet = new Set<string>();
+
+  existingSnapshot.forEach((docSnap) => {
+    const data = docSnap.data();
+    existingById.set(docSnap.id, data);
+    const key = `${String(data.gameId ?? '')}::${String(data.code ?? '')
+      .trim()
+      .toUpperCase()}`;
+    existingKeySet.add(key);
+  });
+
+  const batch = db.batch();
+  let syncedCount = 0;
+  const newCodes: ScrapedRedeemCode[] = [];
+
+  for (const item of codes) {
+    const safeId = item.id.slice(0, 128);
+    const safeCode = sanitizeText(item.code, 64).toUpperCase();
+    if (!safeCode) continue;
+
+    const safeRewards = sanitizeText(item.rewards, 200) || 'Hadiah in-game';
+    const safeSourceUrl = sanitizeUrl(item.sourceUrl, 500);
+    const expiresTs = item.expiresAt ? Timestamp.fromMillis(item.expiresAt) : null;
+    const dedupeKey = `${item.gameId}::${safeCode}`;
+
+    const ref = db.collection('redeem_codes').doc(safeId);
+    const existingDoc = existingById.get(safeId);
+
+    if (existingDoc) {
+      // Sudah ada: perbarui metadata saja, pertahankan claimed/claimedAt/createdAt
+      batch.set(
+        ref,
+        {
+          rewards: safeRewards,
+          expiresAt: expiresTs,
+          sourceUrl: safeSourceUrl,
+          updatedAt: nowTs,
+        },
+        { merge: true }
+      );
+      syncedCount += 1;
+    } else if (!existingKeySet.has(dedupeKey)) {
+      // Kode benar-benar baru: tulis tepat 9 field sesuai firestore.rules
+      batch.set(ref, {
+        gameId: item.gameId,
+        code: safeCode,
+        rewards: safeRewards,
+        expiresAt: expiresTs,
+        claimed: false,
+        claimedAt: null,
+        sourceUrl: safeSourceUrl,
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      });
+      existingKeySet.add(dedupeKey);
+      syncedCount += 1;
+      newCodes.push({
+        ...item,
+        id: safeId,
+        code: safeCode,
+        rewards: safeRewards,
+        sourceUrl: safeSourceUrl,
+      });
+    }
+  }
+
+  if (syncedCount > 0) {
+    await batch.commit();
+  }
+
+  return { syncedCount, newCodes };
 }

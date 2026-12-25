@@ -22,6 +22,17 @@ export interface ScrapedEvent {
   imageUrl?: string;
 }
 
+export interface ScrapedRedeemCode {
+  /** Deterministik: auto_{gameId}_{CODE} */
+  id: string;
+  gameId: GameId;
+  code: string;
+  rewards: string;
+  /** UTC epoch milliseconds, atau null jika belum pasti/permanen */
+  expiresAt: number | null;
+  sourceUrl: string;
+}
+
 export interface ScraperRunResult {
   gameId: GameId;
   ok: boolean;
@@ -39,6 +50,15 @@ export function slugify(text: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 72);
+}
+
+export function buildRedeemCodeId(gameId: GameId, code: string): string {
+  const cleaned = code
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]+/g, '')
+    .slice(0, 64);
+  return `auto_${gameId}_${cleaned || 'CODE'}`.slice(0, 128);
 }
 
 export function buildEventId(gameId: GameId, title: string, startTimeMs?: number): string {

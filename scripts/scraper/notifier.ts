@@ -383,6 +383,111 @@ export async function sendScraperErrorNotifications(
   });
 }
 
+/**
+ * Mengirim notifikasi ke Discord / Telegram setiap kali auto-scraper
+ * menemukan kode redeem baru yang belum ada di Firestore.
+ */
+export async function sendNewRedeemCodeNotifications(
+  newCodes: import('./types').ScrapedRedeemCode[],
+  nowMs = Date.now()
+): Promise<void> {
+  if (newCodes.length === 0) return;
+
+  const discordWebhook = process.env.DISCORD_WEBHOOK_URL?.trim();
+  const telegramToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const telegramChatId = process.env.TELEGRAM_CHAT_ID?.trim();
+  const appUrl = process.env.APP_URL?.trim();
+
+  if (!discordWebhook && !(telegramToken && telegramChatId)) {
+    return;
+  }
+
+  const tasks: Array<Promise<void>> = [];
+
+  if (discordWebhook) {
+    const lines = newCodes.slice(0, 12).map((item) => {
+      const exp = item.expiresAt ? ` • exp ${formatWib(item.expiresAt)}` : '';
+      const link = item.sourceUrl ? ` — [Klaim](${item.sourceUrl})` : '';
+      return `• **[${GAME_LABELS[item.gameId]}]** \`${item.code}\`${link}\n  ${item.rewards.slice(0, 120)}${exp}`;
+    });
+    if (newCodes.length > 12) {
+      lines.push(`… dan ${newCodes.length - 12} kode baru lainnya.`);
+    }
+
+    tasks.push(
+      fetch(discordWebhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'Game Event Redeem Notifier',
+          embeds: [
+            {
+              title: `🎁 ${newCodes.length} Kode Redeem Baru Terdeteksi!`,
+              description: lines.join('\n\n').slice(0, 3900),
+              url: appUrl || undefined,
+              color: 0x10b981,
+              footer: {
+                text: `Auto-Scraper Redeem Codes • ${formatWib(nowMs)}`,
+              },
+              timestamp: new Date(nowMs).toISOString(),
+            },
+          ],
+        }),
+      }).then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Discord Redeem Alert HTTP ${res.status}`);
+        }
+        console.log('   🎁 Notifikasi kode redeem baru dikirim ke Discord.');
+      })
+    );
+  }
+
+  if (telegramToken && telegramChatId) {
+    const lines = [
+      `<b>🎁 ${newCodes.length} Kode Redeem Baru Terdeteksi!</b>`,
+      `<i>${escapeHtml(formatWib(nowMs))}</i>`,
+      '',
+      ...newCodes.slice(0, 12).map((item) => {
+        const exp = item.expiresAt ? ` (exp ${escapeHtml(formatWib(item.expiresAt))})` : '';
+        const link = item.sourceUrl
+          ? ` — <a href="${escapeHtml(item.sourceUrl)}">Klaim</a>`
+          : '';
+        return `• <b>${escapeHtml(GAME_LABELS[item.gameId])}</b>: <code>${escapeHtml(item.code)}</code>${link}\n  ${escapeHtml(item.rewards.slice(0, 120))}${exp}`;
+      }),
+    ];
+    if (appUrl) {
+      lines.push('', `<a href="${escapeHtml(appUrl)}">Buka Game Event Calendar</a>`);
+    }
+
+    tasks.push(
+      fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: telegramChatId,
+          text: lines.join('\n').slice(0, 4000),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        }),
+      }).then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Telegram Redeem Alert HTTP ${res.status}`);
+        }
+        console.log('   🎁 Notifikasi kode redeem baru dikirim ke Telegram.');
+      })
+    );
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  settled.forEach((res) => {
+    if (res.status === 'rejected') {
+      console.warn(
+        `   ⚠️ Gagal mengirim notif kode redeem: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`
+      );
+    }
+  });
+}
+
 // Jalankan langsung bila dipanggil via `npm run notify` / `tsx scripts/scraper/notifier.ts`
 const isDirectRun =
   typeof process !== 'undefined' &&
