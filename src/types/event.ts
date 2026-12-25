@@ -241,3 +241,58 @@ export interface EndgameProgress {
 
 export type DashboardTab = 'all' | 'overview' | 'timeline' | 'planner' | 'feed';
 
+export interface PrefarmItem {
+  id: string;
+  label: string;
+  current: number;
+  target: number;
+}
+
+export interface PrefarmPlan {
+  id: string;
+  gameId: GameId;
+  characterName: string;
+  /** Hari domain buka (1=Senin .. 6=Sabtu). Kosong = buka setiap hari. Minggu selalu buka semua. */
+  domainDays: number[];
+  items: PrefarmItem[];
+  notes?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PrefarmPlanFormValues {
+  gameId: GameId;
+  characterName: string;
+  domainDays: number[];
+  items: PrefarmItem[];
+  notes?: string;
+}
+
+export type PullBannerType = 'character' | 'weapon' | 'standard';
+export type PullResultType = 'won' | 'lost' | 'guaranteed' | 'standard';
+
+export interface PullHistoryEntry {
+  id: string;
+  gameId: GameId;
+  bannerType: PullBannerType;
+  itemName: string;
+  pity: number;
+  result: PullResultType;
+  /** UTC epoch milliseconds */
+  pulledAt: number;
+  notes?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PullHistoryFormValues {
+  gameId: GameId;
+  bannerType: PullBannerType;
+  itemName: string;
+  pity: number;
+  result: PullResultType;
+  pulledAt: number;
+  notes?: string;
+}
+
+

@@ -138,6 +138,40 @@ rules_version = '2';
 //   - cleared: bool (required)
 //   - updatedAt: timestamp (required, UTC)
 //
+// Collection: prefarm_plans
+// Document ID: auto-generated Firestore ID (1..128 chars)
+// Access:
+//   - read: owner only
+//   - create: owner only; `planId` 1..128 chars, strict 7-field schema
+//   - update: owner only; scoped patch allowing only `items` and `updatedAt`
+//   - delete: owner only
+// Fields (7 required; no extraneous fields allowed):
+//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
+//   - characterName: string (required, 1..100 chars)
+//   - domainDays: list (required, <= 6 items)
+//   - items: list (required, <= 15 items)
+//   - notes: string (required, 0..500 chars)
+//   - createdAt: timestamp (required, UTC, immutable on update)
+//   - updatedAt: timestamp (required, UTC)
+//
+// Collection: pull_history
+// Document ID: auto-generated Firestore ID (1..128 chars)
+// Access:
+//   - read: owner only
+//   - create: owner only; `pullId` 1..128 chars, strict 9-field schema
+//   - update: denied (immutable once logged; delete and re-add if needed)
+//   - delete: owner only
+// Fields (9 required; no extraneous fields allowed):
+//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
+//   - bannerType: string (required, enum: 'character' | 'weapon' | 'standard')
+//   - itemName: string (required, 1..100 chars)
+//   - pity: int (required, 1..200)
+//   - result: string (required, enum: 'won' | 'lost' | 'guaranteed' | 'standard')
+//   - pulledAt: timestamp (required, UTC)
+//   - notes: string (required, 0..300 chars)
+//   - createdAt: timestamp (required, UTC)
+//   - updatedAt: timestamp (required, UTC)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -215,6 +249,16 @@ service cloud.firestore {
           'endfield_ops',
           'silver_palace_trial'
         ];
+    }
+
+    function isValidPullBannerType(bannerType) {
+      return bannerType is string &&
+        bannerType in ['character', 'weapon', 'standard'];
+    }
+
+    function isValidPullResult(result) {
+      return result is string &&
+        result in ['won', 'lost', 'guaranteed', 'standard'];
     }
 
     function isValidNullableTimestamp(value) {
@@ -515,6 +559,74 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPrefarmPlan(data) {
+      let requiredFields = [
+        'gameId',
+        'characterName',
+        'domainDays',
+        'items',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidGameId(data.gameId) &&
+        data.characterName is string &&
+        data.characterName.size() > 0 &&
+        data.characterName.size() <= 100 &&
+        data.domainDays is list &&
+        data.domainDays.size() <= 6 &&
+        data.items is list &&
+        data.items.size() <= 15 &&
+        data.notes is string &&
+        data.notes.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrefarmPlanPatch() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return affected.hasOnly(['items', 'updatedAt']) &&
+        'items' in request.resource.data &&
+        request.resource.data.items is list &&
+        request.resource.data.items.size() <= 15 &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
+    function isValidPullHistoryEntry(data) {
+      let requiredFields = [
+        'gameId',
+        'bannerType',
+        'itemName',
+        'pity',
+        'result',
+        'pulledAt',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidGameId(data.gameId) &&
+        isValidPullBannerType(data.bannerType) &&
+        data.itemName is string &&
+        data.itemName.size() > 0 &&
+        data.itemName.size() <= 100 &&
+        data.pity is int &&
+        data.pity >= 1 &&
+        data.pity <= 200 &&
+        isValidPullResult(data.result) &&
+        data.pulledAt is timestamp &&
+        data.notes is string &&
+        data.notes.size() <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -625,6 +737,41 @@ service cloud.firestore {
         isValidEndgameProgress(modeKey, request.resource.data);
 
       allow delete: if false;
+    }
+
+    // Pre-farm plans collection: single-owner CRUD.
+    // Supports: onSnapshot(orderBy('createdAt', 'desc')), addPlan,
+    // updateItems (scoped patch), and deletePlan.
+    match /prefarm_plans/{planId} {
+      allow read: if isOwner();
+
+      allow create: if isOwner() &&
+        planId.size() > 0 &&
+        planId.size() <= 128 &&
+        isValidPrefarmPlan(request.resource.data);
+
+      allow update: if isOwner() &&
+        isValidPrefarmPlan(request.resource.data) &&
+        isValidPrefarmPlanPatch();
+
+      allow delete: if isOwner();
+    }
+
+    // Pull history collection: single-owner read/create/delete.
+    // Entries are immutable once logged; delete and re-add if needed.
+    // Supports: onSnapshot(orderBy('pulledAt', 'desc')), addEntry,
+    // and deleteEntry.
+    match /pull_history/{pullId} {
+      allow read: if isOwner();
+
+      allow create: if isOwner() &&
+        pullId.size() > 0 &&
+        pullId.size() <= 128 &&
+        isValidPullHistoryEntry(request.resource.data);
+
+      allow update: if false;
+
+      allow delete: if isOwner();
     }
 
     // Default deny for all other collections and subcollections

@@ -22,7 +22,13 @@ import {
   getWibDayStartMs,
   toWibDateTimeInput,
 } from '../src/lib/time';
-import { GachaPlan, GameEvent } from '../src/types/event';
+import {
+  createPresetPrefarmItems,
+  formatDomainDaysLabel,
+  isDomainOpenToday,
+} from '../src/lib/prefarm';
+import { calculatePullStats } from '../src/lib/pullStats';
+import { GachaPlan, GameEvent, PullHistoryEntry } from '../src/types/event';
 
 test('time.ts: WIB datetime-local round-trip conversion', () => {
   const input = '2026-08-15T19:30';
@@ -206,3 +212,65 @@ test('quickLinks.ts & scraper types: sanitize custom links and build determinist
   );
   assert.equal(buildRedeemCodeId('hsr', 'starrailgift'), 'auto_hsr_STARRAILGIFT');
 });
+
+test('prefarm.ts: WIB domain schedule and Sunday all-open behavior', () => {
+  const monAfternoon = fromWibDateTimeInput('2026-06-15T12:00');
+  const tueAfternoon = fromWibDateTimeInput('2026-06-16T12:00');
+  const sunAfternoon = fromWibDateTimeInput('2026-06-21T12:00');
+
+  assert.equal(isDomainOpenToday([1, 4], monAfternoon), true);
+  assert.equal(isDomainOpenToday([1, 4], tueAfternoon), false);
+  assert.equal(isDomainOpenToday([1, 4], sunAfternoon), true);
+  assert.equal(isDomainOpenToday([], tueAfternoon), true);
+  assert.equal(formatDomainDaysLabel([1, 4]), 'Sen / Kam & Min');
+  assert.ok(createPresetPrefarmItems('genshin').length >= 4);
+});
+
+test('pullStats.ts: average pity, earliest pity, and 50/50 win rate', () => {
+  const now = Date.now();
+  const entries: PullHistoryEntry[] = [
+    {
+      id: '1',
+      gameId: 'genshin',
+      bannerType: 'character',
+      itemName: 'Furina',
+      pity: 76,
+      result: 'won',
+      pulledAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: '2',
+      gameId: 'genshin',
+      bannerType: 'character',
+      itemName: 'Qiqi',
+      pity: 80,
+      result: 'lost',
+      pulledAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: '3',
+      gameId: 'genshin',
+      bannerType: 'character',
+      itemName: 'Neuvillette',
+      pity: 24,
+      result: 'guaranteed',
+      pulledAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const stats = calculatePullStats(entries);
+  assert.equal(stats.totalFiveStars, 3);
+  assert.equal(stats.totalPullsSpent, 180);
+  assert.equal(stats.averagePity, 60);
+  assert.equal(stats.earliestPity, 24);
+  assert.equal(stats.fiftyFiftyWins, 1);
+  assert.equal(stats.fiftyFiftyLosses, 1);
+  assert.equal(stats.fiftyFiftyWinRate, 50);
+});
+

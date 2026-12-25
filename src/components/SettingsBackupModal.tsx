@@ -25,6 +25,8 @@ import {
   GameEvent,
   GameId,
   PinnedXPost,
+  PrefarmPlan,
+  PullHistoryEntry,
   RedeemCode,
 } from '@/types/event';
 
@@ -36,6 +38,8 @@ export interface AppBackupPayload {
   gachaPlans: GachaPlan[];
   endgameProgress: EndgameProgressMap;
   pinnedXPosts: PinnedXPost[];
+  prefarmPlans?: PrefarmPlan[];
+  pullHistory?: PullHistoryEntry[];
   hiatusGames: GameId[];
   customQuickLinks?: QuickLinkItem[];
   patchOverrides?: PatchOverridesMap;
@@ -128,6 +132,12 @@ export function SettingsBackupModal({
             : {},
         pinnedXPosts: Array.isArray(parsed.pinnedXPosts)
           ? parsed.pinnedXPosts
+          : [],
+        prefarmPlans: Array.isArray(parsed.prefarmPlans)
+          ? parsed.prefarmPlans
+          : [],
+        pullHistory: Array.isArray(parsed.pullHistory)
+          ? parsed.pullHistory
           : [],
         hiatusGames: Array.isArray(parsed.hiatusGames)
           ? parsed.hiatusGames

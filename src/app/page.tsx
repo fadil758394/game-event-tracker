@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { DailyResetPanel } from '@/components/DailyResetPanel';
+import { DailyStreakBar } from '@/components/DailyStreakBar';
 import { EndgameTrackerPanel } from '@/components/EndgameTrackerPanel';
 import { EventDetailModal } from '@/components/EventDetailModal';
 import { EventFormModal } from '@/components/EventFormModal';
@@ -22,7 +23,9 @@ import { Header } from '@/components/Header';
 import { HiddenEventsModal } from '@/components/HiddenEventsModal';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { PatchCyclePanel } from '@/components/PatchCyclePanel';
+import { PrefarmTrackerPanel } from '@/components/PrefarmTrackerPanel';
 import { PriorityPanel } from '@/components/PriorityPanel';
+import { PullHistoryPanel } from '@/components/PullHistoryPanel';
 import { QuickLinksBar } from '@/components/QuickLinksBar';
 import { RedeemCodesPanel } from '@/components/RedeemCodesPanel';
 import { ScraperStatusModal } from '@/components/ScraperStatusModal';
@@ -36,11 +39,14 @@ import { XFeedPanel } from '@/components/XFeedPanel';
 import { useAuth } from '@/hooks/useAuth';
 import { useBrowserAlerts } from '@/hooks/useBrowserAlerts';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
+import { useDailyStreak } from '@/hooks/useDailyStreak';
 import { useDailySync } from '@/hooks/useDailySync';
 import { useEndgameTracker } from '@/hooks/useEndgameTracker';
 import { useEvents } from '@/hooks/useEvents';
 import { useGachaPlans } from '@/hooks/useGachaPlans';
 import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
+import { usePrefarmPlans } from '@/hooks/usePrefarmPlans';
+import { usePullHistory } from '@/hooks/usePullHistory';
 import { useRedeemCodes } from '@/hooks/useRedeemCodes';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
 import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
@@ -162,6 +168,21 @@ export default function HomePage() {
     updateProgress: updateEndgameProgress,
     replaceAllLocal: replaceLocalEndgameProgress,
   } = useEndgameTracker(canSyncCloud);
+  const {
+    plans: prefarmPlans,
+    error: prefarmError,
+    addPlan: addPrefarmPlan,
+    updateItems: updatePrefarmItems,
+    deletePlan: deletePrefarmPlan,
+    replaceAllLocal: replaceLocalPrefarmPlans,
+  } = usePrefarmPlans(canSyncCloud);
+  const {
+    entries: pullHistory,
+    error: pullHistoryError,
+    addEntry: addPullEntry,
+    deleteEntry: deletePullEntry,
+    replaceAllLocal: replaceLocalPullHistory,
+  } = usePullHistory(canSyncCloud);
 
   const [now, setNow] = useState<number>(0);
   const [hiatusGames, setHiatusGames] = useState<GameId[]>([]);
@@ -599,7 +620,11 @@ export default function HomePage() {
         replaceLocalGachaPlans(payload.gachaPlans);
       if (Object.keys(payload.endgameProgress).length > 0)
         replaceLocalEndgameProgress(payload.endgameProgress);
-      return `Backup lokal dipulihkan (${payload.events.length} event, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan).`;
+      if (payload.prefarmPlans && payload.prefarmPlans.length > 0)
+        replaceLocalPrefarmPlans(payload.prefarmPlans);
+      if (payload.pullHistory && payload.pullHistory.length > 0)
+        replaceLocalPullHistory(payload.pullHistory);
+      return `Backup lokal dipulihkan (${payload.events.length} event, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan, ${payload.prefarmPlans?.length ?? 0} pre-farm, ${payload.pullHistory?.length ?? 0} pull B5).`;
     }
 
     // Mode Firestore: impor secara aman lewat API client tervalidasi
@@ -652,8 +677,34 @@ export default function HomePage() {
         maxStars: prog.maxStars,
       });
     }
+    for (const pf of payload.prefarmPlans ?? []) {
+      await addPrefarmPlan({
+        gameId: pf.gameId,
+        characterName: pf.characterName,
+        domainDays: pf.domainDays,
+        items: pf.items,
+        notes: pf.notes,
+      });
+    }
+    for (const pull of payload.pullHistory ?? []) {
+      await addPullEntry({
+        gameId: pull.gameId,
+        bannerType: pull.bannerType,
+        itemName: pull.itemName,
+        pity: pull.pity,
+        result: pull.result,
+        pulledAt: pull.pulledAt,
+        notes: pull.notes,
+      });
+    }
     return `Import Firestore selesai (${importedEvents} event manual, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan).`;
   };
+
+  const { streakCount, completedToday: completedDailyToday } = useDailyStreak(
+    now,
+    availableGames,
+    checkedMap
+  );
 
   const urgentBadgeCount = useMemo(() => {
     if (now <= 0) return 0;
@@ -859,6 +910,15 @@ export default function HomePage() {
 
             {showOverview && (
               <>
+                <DailyStreakBar
+                  now={now}
+                  selectedGames={selectedGames}
+                  events={events}
+                  streakCount={streakCount}
+                  completedDailyToday={completedDailyToday}
+                  endgameProgressMap={endgameProgressMap}
+                />
+
                 <QuickLinksBar
                   selectedGames={selectedGames}
                   customLinks={customQuickLinks}
@@ -948,6 +1008,25 @@ export default function HomePage() {
                   onUpdatePlan={updateGachaPlan}
                   onDeletePlan={deleteGachaPlan}
                 />
+
+                <PrefarmTrackerPanel
+                  plans={prefarmPlans}
+                  selectedGames={selectedGames}
+                  now={now}
+                  error={prefarmError}
+                  onAddPlan={addPrefarmPlan}
+                  onUpdateItems={updatePrefarmItems}
+                  onDeletePlan={deletePrefarmPlan}
+                />
+
+                <PullHistoryPanel
+                  entries={pullHistory}
+                  selectedGames={selectedGames}
+                  now={now}
+                  error={pullHistoryError}
+                  onAddEntry={addPullEntry}
+                  onDeleteEntry={deletePullEntry}
+                />
               </>
             )}
 
@@ -1029,6 +1108,8 @@ export default function HomePage() {
             gachaPlans,
             endgameProgress: endgameProgressMap,
             pinnedXPosts,
+            prefarmPlans,
+            pullHistory,
             hiatusGames,
             customQuickLinks,
             patchOverrides,
