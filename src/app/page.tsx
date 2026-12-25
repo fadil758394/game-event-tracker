@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { ExternalLink, LogIn, ShieldAlert, X } from 'lucide-react';
 import { DailyResetPanel } from '@/components/DailyResetPanel';
 import { EventDetailModal } from '@/components/EventDetailModal';
 import { EventFormModal } from '@/components/EventFormModal';
@@ -10,9 +11,11 @@ import { HiddenEventsModal } from '@/components/HiddenEventsModal';
 import { PriorityPanel } from '@/components/PriorityPanel';
 import { ScraperStatusModal } from '@/components/ScraperStatusModal';
 import { TimelineGantt } from '@/components/TimelineGantt';
+import { useAuth } from '@/hooks/useAuth';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
 import { useEvents } from '@/hooks/useEvents';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
+import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
 import {
   EventCategory,
@@ -31,6 +34,19 @@ const ALL_CATEGORIES: EventCategory[] = [
 
 export default function HomePage() {
   const {
+    user,
+    authLoading,
+    signingIn,
+    authError,
+    showBrowserFallback,
+    isOwner,
+    canSyncCloud,
+    signInWithGoogle,
+    signOutUser,
+    clearAuthError,
+  } = useAuth();
+
+  const {
     events,
     hiddenEvents,
     loading,
@@ -43,10 +59,10 @@ export default function HomePage() {
     deleteEvent,
     restoreEvent,
     seedDummyData,
-  } = useEvents();
+  } = useEvents(canSyncCloud);
 
-  const { statuses: scraperStatuses } = useScraperStatus();
-  const { checkedMap, toggleTask } = useDailyChecklist();
+  const { statuses: scraperStatuses } = useScraperStatus(canSyncCloud);
+  const { checkedMap, toggleTask } = useDailyChecklist(canSyncCloud);
 
   const [now, setNow] = useState<number>(0);
   const [selectedGames, setSelectedGames] = useState<GameId[]>([...GAME_ORDER]);
@@ -187,11 +203,20 @@ export default function HomePage() {
     }
   };
 
+  const currentHref =
+    typeof window !== 'undefined' ? window.location.href : '/';
+
   return (
     <div className="min-h-screen bg-[#090b10] pb-14">
       <Header
         now={now}
         mode={mode}
+        user={user}
+        isOwner={isOwner}
+        authLoading={authLoading}
+        signingIn={signingIn}
+        onSignIn={signInWithGoogle}
+        onSignOut={signOutUser}
         scraperStatuses={scraperStatuses}
         onOpenScraperStatus={() => setScraperModalOpen(true)}
         onAddClick={handleOpenAdd}
@@ -199,8 +224,89 @@ export default function HomePage() {
       />
 
       <main className="mx-auto max-w-7xl space-y-5 px-4 pt-5 sm:px-6">
+        {/* Banner prompt login Google jika Firebase aktif & user belum login */}
+        {isFirebaseConfigured && !authLoading && !user && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs leading-relaxed text-sky-100">
+              <p className="font-semibold text-sky-200">
+                Masuk dengan Google untuk Sinkronisasi Cloud Firestore
+              </p>
+              <p className="mt-0.5 text-sky-200/80">
+                Saat ini menampilkan data lokal. Login dengan akun owner untuk
+                memuat jadwal auto-scraper, catatan pribadi, &amp; checklist
+                real-time antar PC dan HP.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={signInWithGoogle}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-60"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              {signingIn ? 'Menghubungkan...' : 'Masuk dengan Google'}
+            </button>
+          </div>
+        )}
+
+        {/* Banner peringatan jika login dengan akun bukan owner */}
+        {isFirebaseConfigured && !authLoading && user && !isOwner && (
+          <div className="flex flex-col gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <p>
+                Kamu masuk sebagai <strong>{user.email}</strong>, tetapi akses
+                Cloud Firestore dikunci khusus untuk akun owner (
+                <code className="font-mono">{OWNER_EMAIL}</code>). Saat ini
+                berjalan dalam mode lokal.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={signOutUser}
+              className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/25"
+            >
+              Ganti Akun
+            </button>
+          </div>
+        )}
+
+        {/* Error autentikasi + link fallback buka di browser */}
+        {authError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{authError}</span>
+              {showBrowserFallback && (
+                <a
+                  href={currentHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 font-semibold text-rose-100 hover:bg-rose-500/30"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Open in Browser to Sign In
+                </a>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={clearAuthError}
+              aria-label="Tutup pesan error login"
+              className="rounded p-1 text-rose-300 hover:bg-rose-500/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {error && (
-          <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+          >
             {error}
           </div>
         )}
@@ -223,7 +329,7 @@ export default function HomePage() {
           onOpenHiddenEvents={() => setHiddenModalOpen(true)}
         />
 
-        {loading || now === 0 ? (
+        {loading || authLoading || now === 0 ? (
           <div className="space-y-4">
             <div className="h-20 animate-pulse rounded-2xl border border-slate-800/80 bg-[#11151f]" />
             <div className="h-44 animate-pulse rounded-2xl border border-slate-800/80 bg-[#11151f]" />

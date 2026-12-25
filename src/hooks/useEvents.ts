@@ -10,35 +10,14 @@ import {
   onSnapshot,
   orderBy,
   query,
-  setDoc,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '@/lib/firebase';
+import { OperationType, db, logFirestoreError } from '@/lib/firebase';
 import { createDummyEvents } from '@/lib/dummyData';
 import { EventFormValues, GameEvent } from '@/types/event';
 
 const LOCAL_STORAGE_KEY = 'game-event-tracker-events-v1';
-const LOCAL_NOTES_KEY = 'game-event-tracker-notes-v1';
-
-function readLocalNotes(): Record<string, string> {
-  try {
-    const raw = window.localStorage.getItem(LOCAL_NOTES_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, string>;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeLocalNotes(notes: Record<string, string>): void {
-  try {
-    window.localStorage.setItem(LOCAL_NOTES_KEY, JSON.stringify(notes));
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function toEpochMs(value: unknown, fallback = Date.now()): number {
   if (typeof value === 'number') return value;
@@ -73,23 +52,13 @@ export interface UseEventsResult {
   seedDummyData: () => Promise<void>;
 }
 
-export function useEvents(): UseEventsResult {
+export function useEvents(canSyncCloud: boolean): UseEventsResult {
   const [allEvents, setAllEvents] = useState<GameEvent[]>([]);
-  const [localNotes, setLocalNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const mode: 'firestore' | 'local' =
-    isFirebaseConfigured && db ? 'firestore' : 'local';
+  const mode: 'firestore' | 'local' = canSyncCloud && db ? 'firestore' : 'local';
 
-  // Load local personal notes cache on mount
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setLocalNotes(readLocalNotes());
-    }, 0);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Load initial data or subscribe to Firestore
+  // Load initial data or subscribe to Firestore (gated on verified owner auth)
   useEffect(() => {
     if (mode === 'firestore' && db) {
       const q = query(collection(db, 'events'), orderBy('endTime', 'asc'));
@@ -127,9 +96,9 @@ export function useEvents(): UseEventsResult {
           setError(null);
         },
         (err) => {
-          console.error('Firestore subscription error:', err);
+          logFirestoreError(err, OperationType.LIST, 'events');
           setError(
-            'Gagal terhubung ke Firestore. Periksa konfigurasi .env.local dan Security Rules.'
+            'Gagal terhubung ke Firestore. Pastikan akun Google owner sudah login dan Security Rules aktif.'
           );
           setLoading(false);
         }
@@ -147,6 +116,7 @@ export function useEvents(): UseEventsResult {
           const parsed = JSON.parse(raw) as GameEvent[];
           if (Array.isArray(parsed) && parsed.length > 0) {
             setAllEvents(parsed);
+            setError(null);
             setLoading(false);
             return;
           }
@@ -154,6 +124,7 @@ export function useEvents(): UseEventsResult {
         const initial = createDummyEvents();
         window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(initial));
         setAllEvents(initial);
+        setError(null);
       } catch {
         setAllEvents(createDummyEvents());
       } finally {
@@ -176,26 +147,8 @@ export function useEvents(): UseEventsResult {
     }
   }, []);
 
-  const persistNoteLocal = useCallback((eventId: string, note: string) => {
-    setLocalNotes((prev) => {
-      const next = { ...prev };
-      if (note) {
-        next[eventId] = note;
-      } else {
-        delete next[eventId];
-      }
-      writeLocalNotes(next);
-      return next;
-    });
-  }, []);
-
-  const mergedEvents = allEvents.map((ev) => ({
-    ...ev,
-    personalNote: ev.personalNote || localNotes[ev.id] || '',
-  }));
-
-  const events = mergedEvents.filter((ev) => !ev.isHidden);
-  const hiddenEvents = mergedEvents.filter((ev) => Boolean(ev.isHidden));
+  const events = allEvents.filter((ev) => !ev.isHidden);
+  const hiddenEvents = allEvents.filter((ev) => Boolean(ev.isHidden));
 
   const toggleComplete = useCallback(
     async (event: GameEvent) => {
@@ -203,11 +156,16 @@ export function useEvents(): UseEventsResult {
       const now = Date.now();
 
       if (mode === 'firestore' && db) {
-        await updateDoc(doc(db, 'events', event.id), {
-          completed: nextCompleted,
-          completedAt: nextCompleted ? Timestamp.fromMillis(now) : null,
-          updatedAt: Timestamp.fromMillis(now),
-        });
+        try {
+          await updateDoc(doc(db, 'events', event.id), {
+            completed: nextCompleted,
+            completedAt: nextCompleted ? Timestamp.fromMillis(now) : null,
+            updatedAt: Timestamp.fromMillis(now),
+          });
+        } catch (err) {
+          logFirestoreError(err, OperationType.UPDATE, `events/${event.id}`);
+          setError('Gagal memperbarui status selesai di Firestore.');
+        }
         return;
       }
 
@@ -231,16 +189,17 @@ export function useEvents(): UseEventsResult {
     async (values: EventFormValues) => {
       const now = Date.now();
       const trimmedNote = values.personalNote?.trim().slice(0, 1000) ?? '';
+
       if (mode === 'firestore' && db) {
-        const basePayload: Record<string, unknown> = {
+        const payload: Record<string, unknown> = {
           gameId: values.gameId,
-          title: values.title.trim(),
+          title: values.title.trim().slice(0, 200),
           category: values.category,
           startTime: Timestamp.fromMillis(values.startTime),
           endTime: Timestamp.fromMillis(values.endTime),
-          description: values.description?.trim() ?? '',
-          sourceUrl: values.sourceUrl?.trim() ?? '',
-          imageUrl: values.imageUrl?.trim() ?? '',
+          description: (values.description?.trim() ?? '').slice(0, 2000),
+          sourceUrl: (values.sourceUrl?.trim() ?? '').slice(0, 500),
+          imageUrl: (values.imageUrl?.trim() ?? '').slice(0, 1000),
           source: 'manual',
           completed: false,
           completedAt: null,
@@ -250,21 +209,14 @@ export function useEvents(): UseEventsResult {
           updatedAt: Timestamp.fromMillis(now),
         };
         if (trimmedNote) {
-          try {
-            const ref = await addDoc(collection(db, 'events'), {
-              ...basePayload,
-              personalNote: trimmedNote,
-            });
-            persistNoteLocal(ref.id, trimmedNote);
-            return;
-          } catch {
-            // Fallback bila Security Rules belum menyertakan personalNote
-            const ref = await addDoc(collection(db, 'events'), basePayload);
-            persistNoteLocal(ref.id, trimmedNote);
-            return;
-          }
+          payload.personalNote = trimmedNote;
         }
-        await addDoc(collection(db, 'events'), basePayload);
+        try {
+          await addDoc(collection(db, 'events'), payload);
+        } catch (err) {
+          logFirestoreError(err, OperationType.CREATE, 'events');
+          throw err;
+        }
         return;
       }
 
@@ -291,7 +243,7 @@ export function useEvents(): UseEventsResult {
         [...allEvents, newEvent].sort((a, b) => a.endTime - b.endTime)
       );
     },
-    [allEvents, mode, persistLocal, persistNoteLocal]
+    [allEvents, mode, persistLocal]
   );
 
   const updateEvent = useCallback(
@@ -301,33 +253,28 @@ export function useEvents(): UseEventsResult {
         typeof values.personalNote === 'string'
           ? values.personalNote.trim().slice(0, 1000)
           : undefined;
+
       if (mode === 'firestore' && db) {
-        const basePayload: Record<string, unknown> = {
+        const payload: Record<string, unknown> = {
           gameId: values.gameId,
-          title: values.title.trim(),
+          title: values.title.trim().slice(0, 200),
           category: values.category,
           startTime: Timestamp.fromMillis(values.startTime),
           endTime: Timestamp.fromMillis(values.endTime),
-          description: values.description?.trim() ?? '',
-          sourceUrl: values.sourceUrl?.trim() ?? '',
-          imageUrl: values.imageUrl?.trim() ?? '',
+          description: (values.description?.trim() ?? '').slice(0, 2000),
+          sourceUrl: (values.sourceUrl?.trim() ?? '').slice(0, 500),
+          imageUrl: (values.imageUrl?.trim() ?? '').slice(0, 1000),
           updatedAt: Timestamp.fromMillis(now),
         };
         if (trimmedNote !== undefined) {
-          persistNoteLocal(id, trimmedNote);
-          try {
-            await updateDoc(doc(db, 'events', id), {
-              ...basePayload,
-              personalNote: trimmedNote,
-            });
-            return;
-          } catch {
-            // Fallback bila Security Rules belum menyertakan personalNote
-            await updateDoc(doc(db, 'events', id), basePayload);
-            return;
-          }
+          payload.personalNote = trimmedNote;
         }
-        await updateDoc(doc(db, 'events', id), basePayload);
+        try {
+          await updateDoc(doc(db, 'events', id), payload);
+        } catch (err) {
+          logFirestoreError(err, OperationType.UPDATE, `events/${id}`);
+          throw err;
+        }
         return;
       }
 
@@ -356,14 +303,13 @@ export function useEvents(): UseEventsResult {
           .sort((a, b) => a.endTime - b.endTime)
       );
     },
-    [allEvents, mode, persistLocal, persistNoteLocal]
+    [allEvents, mode, persistLocal]
   );
 
   const savePersonalNote = useCallback(
     async (event: GameEvent, note: string) => {
       const trimmed = note.trim().slice(0, 1000);
       const now = Date.now();
-      persistNoteLocal(event.id, trimmed);
 
       if (mode === 'firestore' && db) {
         try {
@@ -371,8 +317,9 @@ export function useEvents(): UseEventsResult {
             personalNote: trimmed,
             updatedAt: Timestamp.fromMillis(now),
           });
-        } catch {
-          // Tetap tersimpan di localStorage jika Security Rules belum di-deploy
+        } catch (err) {
+          logFirestoreError(err, OperationType.UPDATE, `events/${event.id}`);
+          setError('Gagal menyimpan catatan pribadi ke Firestore.');
         }
         return;
       }
@@ -385,22 +332,26 @@ export function useEvents(): UseEventsResult {
         )
       );
     },
-    [allEvents, mode, persistLocal, persistNoteLocal]
+    [allEvents, mode, persistLocal]
   );
 
   const deleteEvent = useCallback(
     async (event: GameEvent) => {
       const now = Date.now();
       if (mode === 'firestore' && db) {
-        // Soft-delete untuk event hasil scraper agar tidak muncul lagi saat auto-scrape
-        if (event.source === 'scraper') {
-          await setDoc(
-            doc(db, 'events', event.id),
-            { isHidden: true, updatedAt: Timestamp.fromMillis(now) },
-            { merge: true }
-          );
-        } else {
-          await deleteDoc(doc(db, 'events', event.id));
+        try {
+          // Soft-delete untuk event hasil scraper agar tidak muncul lagi saat auto-scrape
+          if (event.source === 'scraper') {
+            await updateDoc(doc(db, 'events', event.id), {
+              isHidden: true,
+              updatedAt: Timestamp.fromMillis(now),
+            });
+          } else {
+            await deleteDoc(doc(db, 'events', event.id));
+          }
+        } catch (err) {
+          logFirestoreError(err, OperationType.DELETE, `events/${event.id}`);
+          setError('Gagal menghapus/menyembunyikan event di Firestore.');
         }
         return;
       }
@@ -424,10 +375,15 @@ export function useEvents(): UseEventsResult {
     async (event: GameEvent) => {
       const now = Date.now();
       if (mode === 'firestore' && db) {
-        await updateDoc(doc(db, 'events', event.id), {
-          isHidden: false,
-          updatedAt: Timestamp.fromMillis(now),
-        });
+        try {
+          await updateDoc(doc(db, 'events', event.id), {
+            isHidden: false,
+            updatedAt: Timestamp.fromMillis(now),
+          });
+        } catch (err) {
+          logFirestoreError(err, OperationType.UPDATE, `events/${event.id}`);
+          setError('Gagal memulihkan event di Firestore.');
+        }
         return;
       }
 
@@ -445,11 +401,16 @@ export function useEvents(): UseEventsResult {
   const seedDummyData = useCallback(async () => {
     const dummies = createDummyEvents();
     if (mode === 'firestore' && db) {
-      const batch = writeBatch(db);
-      for (const ev of dummies) {
-        batch.set(
-          doc(db, 'events', ev.id),
-          {
+      try {
+        const batch = writeBatch(db);
+        const now = Date.now();
+        const existingById = new Map(allEvents.map((item) => [item.id, item]));
+        for (const ev of dummies) {
+          // Selalu pakai source: 'manual' & lastScrapedAt: null agar mematuhi Security Rules anti-spoofing
+          const manualId = `demo_${ev.id}`;
+          const existing = existingById.get(manualId);
+          const preservedCreatedAt = existing?.createdAt ?? now;
+          batch.set(doc(db, 'events', manualId), {
             gameId: ev.gameId,
             title: ev.title,
             category: ev.category,
@@ -458,27 +419,27 @@ export function useEvents(): UseEventsResult {
             description: ev.description ?? '',
             sourceUrl: ev.sourceUrl ?? '',
             imageUrl: ev.imageUrl ?? '',
-            source: ev.source,
+            source: 'manual',
             completed: ev.completed,
             completedAt: ev.completedAt
               ? Timestamp.fromMillis(ev.completedAt)
               : null,
             isHidden: false,
-            lastScrapedAt: ev.lastScrapedAt
-              ? Timestamp.fromMillis(ev.lastScrapedAt)
-              : null,
-            createdAt: Timestamp.fromMillis(ev.createdAt),
-            updatedAt: Timestamp.fromMillis(ev.updatedAt),
-          },
-          { merge: true }
-        );
+            lastScrapedAt: null,
+            createdAt: Timestamp.fromMillis(preservedCreatedAt),
+            updatedAt: Timestamp.fromMillis(now),
+          });
+        }
+        await batch.commit();
+      } catch (err) {
+        logFirestoreError(err, OperationType.WRITE, 'events');
+        setError('Gagal memuat data dummy ke Firestore.');
       }
-      await batch.commit();
       return;
     }
 
     persistLocal(dummies);
-  }, [mode, persistLocal]);
+  }, [allEvents, mode, persistLocal]);
 
   return {
     events,

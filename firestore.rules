@@ -5,16 +5,26 @@ rules_version = '2';
 // ===============================================================
 //
 // Access Model:
-//   Single-user personal application intentionally operating without
-//   Firebase Authentication (see GEMINI.md). Access is therefore not
-//   gated by request.auth, so strict schema, type, enum, size, and
-//   business-logic validation are enforced on every write.
+//   Single-owner personal application protected by Firebase Authentication
+//   (Google Sign-In). All client reads and writes require a verified Google
+//   email matching the owner account (`kirigayayuki94@gmail.com`).
+//   The GitHub Actions auto-scraper uses Firebase Admin SDK, which bypasses
+//   Firestore Security Rules.
 //
 // Collection: events
 // Document ID:
 //   - Scraper events: deterministic `{gameId}_{slug}` (<= 128 chars)
 //   - Manual events: auto-generated Firestore ID (<= 128 chars)
-// Fields (14 required, 2 optional; no extraneous fields allowed):
+// Access:
+//   - read: owner only
+//   - create: owner only; must be a valid manual event (`source == 'manual'`,
+//     `lastScrapedAt == null`, `eventId` 1..128 chars)
+//   - update: owner only; either a scoped user-interaction patch
+//     (`completed`, `completedAt`, `isHidden`, `personalNote`, `updatedAt`)
+//     or a full validated event update preserving immutable `source`,
+//     `createdAt`, and `lastScrapedAt`
+//   - delete: owner only, restricted to `source == 'manual'` documents
+// Fields (14 required, 2 optional; no extraneous fields allowed on full writes):
 //   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
 //   - title: string (required, 1..200 chars)
 //   - category: string (required, enum: 'event' | 'banner' | 'endgame' | 'maintenance' | 'other')
@@ -24,19 +34,19 @@ rules_version = '2';
 //   - personalNote: string (optional, 0..1000 chars) - personal reminder/notes
 //   - sourceUrl: string (required, 0..500 chars, empty or http(s):// URL)
 //   - imageUrl: string (optional, 0..1000 chars, empty or http(s):// URL)
-//   - source: string (required, enum: 'manual' | 'scraper', immutable on update)
+//   - source: string (required, enum: 'manual' | 'scraper', 'manual' only on client create, immutable on update)
 //   - completed: bool (required)
 //   - completedAt: timestamp | null (required, timestamp when completed == true, null when false)
 //   - isHidden: bool (required, used for soft-deleting scraper events)
-//   - lastScrapedAt: timestamp | null (required)
-//   - createdAt: timestamp (required, UTC)
+//   - lastScrapedAt: timestamp | null (required, null on client create, immutable on client update)
+//   - createdAt: timestamp (required, UTC, immutable on update)
 //   - updatedAt: timestamp (required, UTC)
 //
 // Collection: daily_checklist
 // Document ID: fixed allowlist of 8 task IDs:
-//   'genshin_daily' | 'hsr_daily' | 'endfield_daily' | 'silver_palace_daily' |
+//   'genshin_daily' | 'hsr_daily' | 'endfield_daily' | 'silver_palace_daily'
 //   'genshin_weekly' | 'hsr_weekly' | 'endfield_weekly' | 'silver_palace_weekly'
-// Access: Client read/create/update for allowlisted task IDs only; delete denied.
+// Access: Owner read/create/update for allowlisted task IDs only; delete denied.
 // Fields (3 required; no extraneous fields allowed):
 //   - taskId: string (required, must equal document ID in the 8-task allowlist)
 //   - checkedAt: timestamp | null (required, UTC timestamp when checked, null when unchecked)
@@ -44,8 +54,8 @@ rules_version = '2';
 //
 // Collection: scraper_status
 // Document ID: gameId ('genshin' | 'hsr' | 'endfield' | 'silver_palace')
-// Access: Client read-only; written exclusively by Firebase Admin SDK
-//         (GitHub Actions auto-scraper), which bypasses Security Rules.
+// Access: Owner read-only (collection listener supported); client writes denied.
+//         Written exclusively by Firebase Admin SDK (GitHub Actions auto-scraper).
 // Fields:
 //   - gameId: string
 //   - status: string ('success' | 'error')
@@ -62,6 +72,16 @@ service cloud.firestore {
     // ===============================================================
     // Helper Functions
     // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isAuthenticated() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'kirigayayuki94@gmail.com';
+    }
 
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
@@ -110,10 +130,12 @@ service cloud.firestore {
     }
 
     function isValidCompletionState(data) {
-      return data.completed is bool && (
-        (data.completed == false && data.completedAt == null) ||
-        (data.completed == true && data.completedAt is timestamp)
-      );
+      return 'completed' in data &&
+        'completedAt' in data &&
+        data.completed is bool && (
+          (data.completed == false && data.completedAt == null) ||
+          (data.completed == true && data.completedAt is timestamp)
+        );
     }
 
     // ===============================================================
@@ -189,6 +211,41 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    // Scoped patch validator for user interactions (toggleComplete,
+    // savePersonalNote, soft-delete, restore) so legacy or Admin-SDK-scraped
+    // documents never fail with PERMISSION_DENIED when patching these fields.
+    function isValidUserInteractionPatch() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return affected.hasOnly([
+          'completed',
+          'completedAt',
+          'isHidden',
+          'personalNote',
+          'updatedAt'
+        ]) &&
+        (!affected.hasAny(['completed', 'completedAt']) ||
+          isValidCompletionState(request.resource.data)) &&
+        (!affected.hasAny(['isHidden']) || (
+          'isHidden' in request.resource.data &&
+          request.resource.data.isHidden is bool
+        )) &&
+        (!affected.hasAny(['personalNote']) || (
+          'personalNote' in request.resource.data &&
+          request.resource.data.personalNote is string &&
+          request.resource.data.personalNote.size() <= 1000
+        )) &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
+    // Full event update validator preserving immutable origin & metadata fields.
+    function isValidFullEventUpdate() {
+      return isValidEvent(request.resource.data) &&
+        request.resource.data.source == resource.data.get('source', '') &&
+        request.resource.data.createdAt == resource.data.get('createdAt', null) &&
+        request.resource.data.lastScrapedAt == resource.data.get('lastScrapedAt', null);
+    }
+
     function isValidDailyChecklistItem(taskId, data) {
       let requiredFields = ['taskId', 'checkedAt', 'updatedAt'];
 
@@ -205,44 +262,46 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Events collection: single-user personal app (unauthenticated by design)
+    // Events collection: single-owner access via verified Google Sign-In.
     // Supports: onSnapshot(orderBy('endTime', 'asc')), addEvent, updateEvent,
     // savePersonalNote, toggleComplete, soft-delete/restore for scraper events,
-    // hard-delete for manual events, and seedDummyData (set with merge: true).
+    // hard-delete for manual events, and seedDummyData.
     match /events/{eventId} {
-      allow read: if true;
+      allow read: if isOwner();
 
-      allow create: if eventId.size() > 0 &&
+      allow create: if isOwner() &&
+        eventId.size() > 0 &&
         eventId.size() <= 128 &&
-        isValidEvent(request.resource.data);
+        isValidEvent(request.resource.data) &&
+        request.resource.data.source == 'manual' &&
+        request.resource.data.lastScrapedAt == null;
 
-      allow update: if isValidEvent(request.resource.data) &&
-        // Prevent changing event origin (e.g. turning a scraper event into
-        // a manual event to bypass the soft-delete restriction).
-        request.resource.data.source == resource.data.source;
+      allow update: if isOwner() && (
+        isValidUserInteractionPatch() ||
+        isValidFullEventUpdate()
+      );
 
       // Only manual events may be hard-deleted; scraper events use soft-delete
       // (updating isHidden to true) so the auto-scraper does not resurrect them.
-      allow delete: if resource.data.source == 'manual';
+      allow delete: if isOwner() &&
+        resource.data.get('source', '') == 'manual';
     }
 
-    // Daily & weekly reset checklist: single-user personal app
+    // Daily & weekly reset checklist: single-owner access.
     // Restricted to the fixed allowlist of 8 task document IDs; delete denied.
     match /daily_checklist/{taskId} {
-      allow read: if true;
+      allow read: if isOwner();
 
-      allow create, update: if isValidDailyChecklistItem(
-        taskId,
-        request.resource.data
-      );
+      allow create, update: if isOwner() &&
+        isValidDailyChecklistItem(taskId, request.resource.data);
 
       allow delete: if false;
     }
 
-    // Scraper status collection: read-only from client; written exclusively
-    // by Firebase Admin SDK in GitHub Actions.
+    // Scraper status collection: owner read-only (full collection listener);
+    // written exclusively by Firebase Admin SDK in GitHub Actions.
     match /scraper_status/{gameId} {
-      allow read: if true;
+      allow read: if isOwner();
       allow write: if false;
     }
 

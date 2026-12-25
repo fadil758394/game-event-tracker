@@ -5,10 +5,15 @@ import {
   CalendarClock,
   Cloud,
   Database,
+  LogIn,
+  LogOut,
   Plus,
   RotateCcw,
+  ShieldAlert,
 } from 'lucide-react';
+import { User } from 'firebase/auth';
 import { PwaInstallButton } from '@/components/PwaInstallButton';
+import { isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
 import { formatWibClock } from '@/lib/time';
 import { GameId, ScraperStatus } from '@/types/event';
@@ -16,6 +21,12 @@ import { GameId, ScraperStatus } from '@/types/event';
 interface HeaderProps {
   now: number;
   mode: 'firestore' | 'local';
+  user: User | null;
+  isOwner: boolean;
+  authLoading: boolean;
+  signingIn: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
   scraperStatuses: Record<GameId, ScraperStatus | null>;
   onOpenScraperStatus: () => void;
   onAddClick: () => void;
@@ -25,6 +36,12 @@ interface HeaderProps {
 export function Header({
   now,
   mode,
+  user,
+  isOwner,
+  authLoading,
+  signingIn,
+  onSignIn,
+  onSignOut,
   scraperStatuses,
   onOpenScraperStatus,
   onAddClick,
@@ -75,12 +92,18 @@ export function Header({
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                   mode === 'firestore'
                     ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'bg-amber-500/15 text-amber-300'
+                    : user && !isOwner
+                      ? 'bg-rose-500/15 text-rose-300'
+                      : 'bg-amber-500/15 text-amber-300'
                 }`}
                 title={
                   mode === 'firestore'
                     ? 'Tersinkronisasi real-time dengan Cloud Firestore'
-                    : 'Menggunakan penyimpanan lokal browser (isi .env.local untuk sinkronisasi Firebase)'
+                    : user && !isOwner
+                      ? 'Akun ini bukan owner database — berjalan dalam mode lokal'
+                      : isFirebaseConfigured
+                        ? 'Masuk dengan akun Google owner untuk sinkronisasi Cloud Firestore'
+                        : 'Menggunakan penyimpanan lokal browser'
                 }
               >
                 {mode === 'firestore' ? (
@@ -88,10 +111,15 @@ export function Header({
                     <Cloud className="h-3 w-3" />
                     Firestore Sync
                   </>
+                ) : user && !isOwner ? (
+                  <>
+                    <ShieldAlert className="h-3 w-3" />
+                    Non-Owner (Lokal)
+                  </>
                 ) : (
                   <>
                     <Database className="h-3 w-3" />
-                    Mode Demo Lokal
+                    {isFirebaseConfigured ? 'Belum Login (Lokal)' : 'Mode Demo Lokal'}
                   </>
                 )}
               </span>
@@ -109,8 +137,38 @@ export function Header({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PwaInstallButton />
+
+          {isFirebaseConfigured && !authLoading && (
+            user ? (
+              <button
+                id="btn-google-signout"
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white"
+                title={`Masuk sebagai ${user.email ?? 'Google User'} — klik untuk keluar`}
+              >
+                <LogOut className="h-3.5 w-3.5 text-slate-400" />
+                <span className="hidden max-w-[140px] truncate md:inline">
+                  {user.email}
+                </span>
+                <span className="md:hidden">Keluar</span>
+              </button>
+            ) : (
+              <button
+                id="btn-google-signin"
+                type="button"
+                disabled={signingIn}
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 hover:text-white disabled:opacity-60"
+                title="Masuk dengan Google untuk sinkronisasi Cloud Firestore"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{signingIn ? 'Masuk...' : 'Masuk Google'}</span>
+              </button>
+            )
+          )}
 
           <button
             id="btn-reset-dummy"

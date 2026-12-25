@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Timestamp, collection, onSnapshot } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '@/lib/firebase';
+import { OperationType, db, logFirestoreError } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
 import { GameId, ScraperStatus } from '@/types/event';
 
@@ -32,15 +32,19 @@ const EMPTY_STATUSES: Record<GameId, ScraperStatus | null> = {
   silver_palace: null,
 };
 
-export function useScraperStatus(): UseScraperStatusResult {
+export function useScraperStatus(
+  canSyncCloud: boolean
+): UseScraperStatusResult {
   const [statuses, setStatuses] =
     useState<Record<GameId, ScraperStatus | null>>(EMPTY_STATUSES);
   const [loading, setLoading] = useState(true);
-  const enabled = isFirebaseConfigured && Boolean(db);
 
   useEffect(() => {
-    if (!enabled || !db) {
-      const timer = setTimeout(() => setLoading(false), 0);
+    if (!canSyncCloud || !db) {
+      const timer = setTimeout(() => {
+        setStatuses(EMPTY_STATUSES);
+        setLoading(false);
+      }, 0);
       return () => clearTimeout(timer);
     }
 
@@ -69,13 +73,14 @@ export function useScraperStatus(): UseScraperStatusResult {
         setStatuses(next);
         setLoading(false);
       },
-      () => {
+      (err) => {
+        logFirestoreError(err, OperationType.LIST, 'scraper_status');
         setLoading(false);
       }
     );
 
     return () => unsubscribe();
-  }, [enabled]);
+  }, [canSyncCloud]);
 
   return { statuses, loading };
 }

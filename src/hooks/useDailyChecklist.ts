@@ -8,7 +8,7 @@ import {
   onSnapshot,
   setDoc,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '@/lib/firebase';
+import { OperationType, db, logFirestoreError } from '@/lib/firebase';
 import { RESET_TASKS } from '@/lib/resets';
 import { ChecklistTimestamps } from '@/types/event';
 
@@ -53,14 +53,13 @@ export interface UseDailyChecklistResult {
   toggleTask: (taskId: string, currentlyChecked: boolean) => Promise<void>;
 }
 
-export function useDailyChecklist(): UseDailyChecklistResult {
+export function useDailyChecklist(
+  canSyncCloud: boolean
+): UseDailyChecklistResult {
   const [checkedMap, setCheckedMap] = useState<ChecklistTimestamps>({});
-  const [firestoreWritable, setFirestoreWritable] = useState(
-    isFirebaseConfigured && Boolean(db)
-  );
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !db) {
+    if (!canSyncCloud || !db) {
       const timer = setTimeout(() => {
         setCheckedMap(readLocalChecklist());
       }, 0);
@@ -80,18 +79,16 @@ export function useDailyChecklist(): UseDailyChecklistResult {
           }
         });
         setCheckedMap(next);
-        setFirestoreWritable(true);
         writeLocalChecklist(next);
       },
-      () => {
-        // Fallback halus ke localStorage jika Security Rules belum diperbarui
-        setFirestoreWritable(false);
+      (err) => {
+        logFirestoreError(err, OperationType.LIST, 'daily_checklist');
         setCheckedMap(readLocalChecklist());
       }
     );
 
     return () => unsubscribe();
-  }, []);
+  }, [canSyncCloud]);
 
   const toggleTask = useCallback(
     async (taskId: string, currentlyChecked: boolean) => {
@@ -99,7 +96,6 @@ export function useDailyChecklist(): UseDailyChecklistResult {
       const now = Date.now();
       const nextCheckedAt = currentlyChecked ? null : now;
 
-      // Optimistic update + local cache
       const nextMap: ChecklistTimestamps = { ...checkedMap };
       if (nextCheckedAt) {
         nextMap[taskId] = nextCheckedAt;
@@ -109,7 +105,7 @@ export function useDailyChecklist(): UseDailyChecklistResult {
       setCheckedMap(nextMap);
       writeLocalChecklist(nextMap);
 
-      if (firestoreWritable && db) {
+      if (canSyncCloud && db) {
         try {
           await setDoc(doc(db, 'daily_checklist', taskId), {
             taskId,
@@ -118,12 +114,16 @@ export function useDailyChecklist(): UseDailyChecklistResult {
               : null,
             updatedAt: Timestamp.fromMillis(now),
           });
-        } catch {
-          setFirestoreWritable(false);
+        } catch (err) {
+          logFirestoreError(
+            err,
+            OperationType.WRITE,
+            `daily_checklist/${taskId}`
+          );
         }
       }
     },
-    [checkedMap, firestoreWritable]
+    [canSyncCloud, checkedMap]
   );
 
   return { checkedMap, toggleTask };
