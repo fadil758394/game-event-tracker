@@ -1,0 +1,175 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Access Model:
+//   Single-user personal application intentionally operating without
+//   Firebase Authentication (see GEMINI.md). Access is therefore not
+//   gated by request.auth, so strict schema, type, enum, size, and
+//   business-logic validation are enforced on every write.
+//
+// Collection: events
+// Document ID:
+//   - Scraper events: deterministic `{gameId}_{slug}` (<= 128 chars)
+//   - Manual events: auto-generated Firestore ID (<= 128 chars)
+// Fields (all 14 fields required; no extraneous fields allowed):
+//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
+//   - title: string (required, 1..200 chars)
+//   - category: string (required, enum: 'event' | 'banner' | 'endgame' | 'maintenance' | 'other')
+//   - startTime: timestamp (required, UTC)
+//   - endTime: timestamp (required, UTC, must be >= startTime)
+//   - description: string (required, 0..2000 chars)
+//   - sourceUrl: string (required, 0..500 chars, empty or http(s):// URL)
+//   - source: string (required, enum: 'manual' | 'scraper', immutable on update)
+//   - completed: bool (required)
+//   - completedAt: timestamp | null (required, timestamp when completed == true, null when false)
+//   - isHidden: bool (required, used for soft-deleting scraper events)
+//   - lastScrapedAt: timestamp | null (required)
+//   - createdAt: timestamp (required, UTC)
+//   - updatedAt: timestamp (required, UTC)
+//
+// Collection: scraper_status
+// Document ID: gameId ('genshin' | 'hsr' | 'endfield' | 'silver_palace')
+// Access: Client read-only; written exclusively by Firebase Admin SDK
+//         (GitHub Actions auto-scraper), which bypasses Security Rules.
+// Fields:
+//   - gameId: string
+//   - status: string ('success' | 'error')
+//   - lastRunAt: timestamp
+//   - lastSuccessAt: timestamp (optional)
+//   - eventsSynced: number
+//   - errorMessage: string | null
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidGameId(gameId) {
+      return gameId is string &&
+        gameId in ['genshin', 'hsr', 'endfield', 'silver_palace'];
+    }
+
+    function isValidCategory(category) {
+      return category is string &&
+        category in ['event', 'banner', 'endgame', 'maintenance', 'other'];
+    }
+
+    function isValidSource(source) {
+      return source is string &&
+        source in ['manual', 'scraper'];
+    }
+
+    function isValidNullableTimestamp(value) {
+      return value == null || value is timestamp;
+    }
+
+    function isValidCompletionState(data) {
+      return data.completed is bool && (
+        (data.completed == false && data.completedAt == null) ||
+        (data.completed == true && data.completedAt is timestamp)
+      );
+    }
+
+    // ===============================================================
+    // Domain Validators (Used on BOTH create and update)
+    // ===============================================================
+
+    function isValidEvent(data) {
+      let eventFields = [
+        'gameId',
+        'title',
+        'category',
+        'startTime',
+        'endTime',
+        'description',
+        'sourceUrl',
+        'source',
+        'completed',
+        'completedAt',
+        'isHidden',
+        'lastScrapedAt',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(eventFields) &&
+        hasRequiredFields(eventFields) &&
+        isValidGameId(data.gameId) &&
+        data.title is string &&
+        data.title.size() > 0 &&
+        data.title.size() <= 200 &&
+        isValidCategory(data.category) &&
+        data.startTime is timestamp &&
+        data.endTime is timestamp &&
+        data.endTime >= data.startTime &&
+        data.description is string &&
+        data.description.size() <= 2000 &&
+        data.sourceUrl is string &&
+        data.sourceUrl.size() <= 500 &&
+        (data.sourceUrl == '' || isValidUrl(data.sourceUrl)) &&
+        isValidSource(data.source) &&
+        isValidCompletionState(data) &&
+        data.isHidden is bool &&
+        isValidNullableTimestamp(data.lastScrapedAt) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Events collection: single-user personal app (unauthenticated by design)
+    // Supports: onSnapshot(orderBy('endTime', 'asc')), addEvent, updateEvent,
+    // toggleComplete, soft-delete for scraper events, hard-delete for manual
+    // events, and seedDummyData (set with merge: true).
+    match /events/{eventId} {
+      allow read: if true;
+
+      allow create: if eventId.size() > 0 &&
+        eventId.size() <= 128 &&
+        isValidEvent(request.resource.data);
+
+      allow update: if isValidEvent(request.resource.data) &&
+        // Prevent changing event origin (e.g. turning a scraper event into
+        // a manual event to bypass the soft-delete restriction).
+        request.resource.data.source == resource.data.source;
+
+      // Only manual events may be hard-deleted; scraper events use soft-delete
+      // (updating isHidden to true) so the auto-scraper does not resurrect them.
+      allow delete: if resource.data.source == 'manual';
+    }
+
+    // Scraper status collection: read-only from client; written exclusively
+    // by Firebase Admin SDK in GitHub Actions.
+    match /scraper_status/{gameId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Default deny for all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

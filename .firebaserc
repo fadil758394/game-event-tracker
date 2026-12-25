@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "event-tracker-b83fe",
+    "production": "event-tracker-b83fe"
+  }
+}
