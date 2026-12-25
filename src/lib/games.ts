@@ -1,9 +1,11 @@
-import { EventCategory, GameId } from '@/types/event';
+import { EventCategory, GameId, XPostTag } from '@/types/event';
 
 export interface GameConfig {
   id: GameId;
   name: string;
   shortName: string;
+  xHandle: string;
+  xProfileUrl: string;
   accentHex: string;
   barBgClass: string;
   barHoverClass: string;
@@ -26,6 +28,8 @@ export const GAMES: Record<GameId, GameConfig> = {
     id: 'genshin',
     name: 'Genshin Impact',
     shortName: 'Genshin',
+    xHandle: 'Genshin_7',
+    xProfileUrl: 'https://x.com/Genshin_7',
     accentHex: '#38bdf8',
     barBgClass: 'bg-sky-500/85 text-slate-950',
     barHoverClass: 'hover:bg-sky-400',
@@ -39,6 +43,8 @@ export const GAMES: Record<GameId, GameConfig> = {
     id: 'hsr',
     name: 'Honkai: Star Rail',
     shortName: 'HSR',
+    xHandle: 'houkaistarrail',
+    xProfileUrl: 'https://x.com/houkaistarrail',
     accentHex: '#a855f7',
     barBgClass: 'bg-purple-500/85 text-white',
     barHoverClass: 'hover:bg-purple-400',
@@ -52,6 +58,8 @@ export const GAMES: Record<GameId, GameConfig> = {
     id: 'endfield',
     name: 'Arknights: Endfield',
     shortName: 'Endfield',
+    xHandle: 'AKEndfieldID',
+    xProfileUrl: 'https://x.com/AKEndfieldID',
     accentHex: '#f59e0b',
     barBgClass: 'bg-amber-400/90 text-slate-950',
     barHoverClass: 'hover:bg-amber-300',
@@ -65,6 +73,8 @@ export const GAMES: Record<GameId, GameConfig> = {
     id: 'silver_palace',
     name: 'Silver Palace',
     shortName: 'Silver Palace',
+    xHandle: 'SilverPalaceIDN',
+    xProfileUrl: 'https://x.com/SilverPalaceIDN',
     accentHex: '#f43f5e',
     barBgClass: 'bg-gradient-to-r from-rose-500/90 to-slate-300/85 text-slate-950',
     barHoverClass: 'hover:from-rose-400 hover:to-slate-200',
@@ -83,3 +93,12 @@ export const CATEGORY_LABELS: Record<EventCategory, string> = {
   maintenance: 'Maintenance',
   other: 'Lainnya',
 };
+
+export const X_POST_TAG_LABELS: Record<XPostTag, string> = {
+  redeem_code: 'Redeem Code',
+  livestream: 'Livestream',
+  announcement: 'Pengumuman',
+  guide: 'Guide / Info',
+  other: 'Lainnya',
+};
+

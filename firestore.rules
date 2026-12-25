@@ -64,6 +64,24 @@ rules_version = '2';
 //   - eventsSynced: number
 //   - errorMessage: string | null
 //
+// Collection: pinned_x_posts
+// Document ID: numeric tweet ID string matching `^[0-9]{1,25}$`
+// Access:
+//   - read: owner only
+//   - create: owner only; `postId` matches `^[0-9]{1,25}$`, `tweetId == postId`,
+//     and strict 8-field schema validation
+//   - update: denied (immutable once pinned; delete and re-pin if needed)
+//   - delete: owner only
+// Fields (8 required; no extraneous fields allowed):
+//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
+//   - tweetId: string (required, matches `^[0-9]{1,25}$`, must equal document ID)
+//   - url: string (required, <= 500 chars, matches `^https://x\.com/.*`)
+//   - authorHandle: string (required, <= 50 chars, empty or `^[A-Za-z0-9_]{1,50}$`)
+//   - tag: string (required, enum: 'redeem_code' | 'livestream' | 'announcement' | 'guide' | 'other')
+//   - note: string (required, <= 500 chars)
+//   - createdAt: timestamp (required, UTC)
+//   - updatedAt: timestamp (required, UTC)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -123,6 +141,11 @@ service cloud.firestore {
           'endfield_weekly',
           'silver_palace_weekly'
         ];
+    }
+
+    function isValidXPostTag(tag) {
+      return tag is string &&
+        tag in ['redeem_code', 'livestream', 'announcement', 'guide', 'other'];
     }
 
     function isValidNullableTimestamp(value) {
@@ -258,6 +281,39 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPinnedXPost(postId, data) {
+      let requiredFields = [
+        'gameId',
+        'tweetId',
+        'url',
+        'authorHandle',
+        'tag',
+        'note',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return postId is string &&
+        postId.matches('^[0-9]{1,25}$') &&
+        hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidGameId(data.gameId) &&
+        data.tweetId is string &&
+        data.tweetId.matches('^[0-9]{1,25}$') &&
+        data.tweetId == postId &&
+        data.url is string &&
+        data.url.size() <= 500 &&
+        data.url.matches('^https://x\\.com/.*') &&
+        data.authorHandle is string &&
+        data.authorHandle.size() <= 50 &&
+        (data.authorHandle == '' || data.authorHandle.matches('^[A-Za-z0-9_]{1,50}$')) &&
+        isValidXPostTag(data.tag) &&
+        data.note is string &&
+        data.note.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -303,6 +359,21 @@ service cloud.firestore {
     match /scraper_status/{gameId} {
       allow read: if isOwner();
       allow write: if false;
+    }
+
+    // Pinned X (Twitter) posts collection: single-owner access.
+    // Posts are immutable once pinned; users delete and re-pin if needed.
+    // Supports: onSnapshot(collection(db, 'pinned_x_posts')), addPinnedPost,
+    // and deletePinnedPost.
+    match /pinned_x_posts/{postId} {
+      allow read: if isOwner();
+
+      allow create: if isOwner() &&
+        isValidPinnedXPost(postId, request.resource.data);
+
+      allow update: if false;
+
+      allow delete: if isOwner();
     }
 
     // Default deny for all other collections and subcollections

@@ -11,9 +11,11 @@ import { HiddenEventsModal } from '@/components/HiddenEventsModal';
 import { PriorityPanel } from '@/components/PriorityPanel';
 import { ScraperStatusModal } from '@/components/ScraperStatusModal';
 import { TimelineGantt } from '@/components/TimelineGantt';
+import { XFeedPanel } from '@/components/XFeedPanel';
 import { useAuth } from '@/hooks/useAuth';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
 import { useEvents } from '@/hooks/useEvents';
+import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
 import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
@@ -63,6 +65,12 @@ export default function HomePage() {
 
   const { statuses: scraperStatuses } = useScraperStatus(canSyncCloud);
   const { checkedMap, toggleTask } = useDailyChecklist(canSyncCloud);
+  const {
+    posts: pinnedXPosts,
+    error: pinnedXError,
+    addPinnedPost,
+    deletePinnedPost,
+  } = usePinnedXPosts(canSyncCloud);
 
   const [now, setNow] = useState<number>(0);
   const [selectedGames, setSelectedGames] = useState<GameId[]>([...GAME_ORDER]);
@@ -357,6 +365,15 @@ export default function HomePage() {
               now={now}
               onSelectEvent={(ev) => setDetailEventId(ev.id)}
               onToggleComplete={toggleComplete}
+            />
+
+            <XFeedPanel
+              selectedGames={selectedGames}
+              searchQuery={searchQuery}
+              posts={pinnedXPosts}
+              error={pinnedXError}
+              onAddPost={addPinnedPost}
+              onDeletePost={deletePinnedPost}
             />
           </>
         )}

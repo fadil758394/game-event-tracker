@@ -63,3 +63,34 @@ export interface ResetTaskDefinition {
 }
 
 export type ChecklistTimestamps = Record<string, number>;
+
+export type XPostTag =
+  | 'redeem_code'
+  | 'livestream'
+  | 'announcement'
+  | 'guide'
+  | 'other';
+
+export interface PinnedXPost {
+  id: string;
+  gameId: GameId;
+  tweetId: string;
+  url: string;
+  authorHandle: string;
+  tag: XPostTag;
+  note: string;
+  /** UTC epoch milliseconds */
+  createdAt: number;
+  /** UTC epoch milliseconds */
+  updatedAt: number;
+}
+
+export interface PinnedXPostFormValues {
+  gameId: GameId;
+  tweetId: string;
+  url: string;
+  authorHandle: string;
+  tag: XPostTag;
+  note: string;
+}
+
