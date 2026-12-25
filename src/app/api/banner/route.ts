@@ -5,6 +5,8 @@ const ALLOWED_HOSTS = new Set([
   'vignette.wikia.nocookie.net',
   'web-static.hg-cdn.com',
   'silverpalacetracker.com',
+  'upload-os-bbs.hoyolab.com',
+  's.elementagames.com',
 ]);
 
 export async function GET(request: NextRequest) {

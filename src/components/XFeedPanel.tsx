@@ -5,12 +5,12 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
-  MessageSquareText,
+  Newspaper,
   Pin,
   Plus,
 } from 'lucide-react';
+import { OfficialNewsFeed } from '@/components/OfficialNewsFeed';
 import { PinXPostModal } from '@/components/PinXPostModal';
-import { XTimelineEmbed } from '@/components/XTimelineEmbed';
 import { XTweetEmbedCard } from '@/components/XTweetEmbedCard';
 import { GAMES, GAME_ORDER, X_POST_TAG_LABELS } from '@/lib/games';
 import { GameId, PinnedXPost, PinnedXPostFormValues } from '@/types/event';
@@ -24,7 +24,7 @@ interface XFeedPanelProps {
   onDeletePost: (postId: string) => Promise<void>;
 }
 
-type ActiveSubTab = 'timeline' | 'pinned';
+type ActiveSubTab = 'news' | 'pinned';
 
 export function XFeedPanel({
   selectedGames,
@@ -35,8 +35,7 @@ export function XFeedPanel({
   onDeletePost,
 }: XFeedPanelProps) {
   const [expanded, setExpanded] = useState(false);
-  const [subTab, setSubTab] = useState<ActiveSubTab>('timeline');
-  const [preferredGameId, setPreferredGameId] = useState<GameId>('genshin');
+  const [subTab, setSubTab] = useState<ActiveSubTab>('news');
   const [pinModalOpen, setPinModalOpen] = useState(false);
 
   const visibleGameIds = useMemo(
@@ -44,9 +43,7 @@ export function XFeedPanel({
     [selectedGames]
   );
 
-  const activeGameId: GameId = visibleGameIds.includes(preferredGameId)
-    ? preferredGameId
-    : (visibleGameIds[0] ?? 'genshin');
+  const defaultModalGameId: GameId = visibleGameIds[0] ?? 'genshin';
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
@@ -62,8 +59,6 @@ export function XFeedPanel({
     });
   }, [posts, selectedGames, normalizedSearch]);
 
-  const activeGameConfig = GAMES[activeGameId];
-
   return (
     <section
       aria-labelledby="x-feed-heading"
@@ -78,18 +73,18 @@ export function XFeedPanel({
           aria-expanded={expanded}
         >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
-            <MessageSquareText className="h-4 w-4" />
+            <Newspaper className="h-4 w-4" />
           </div>
           <div className="min-w-0">
             <h2
               id="x-feed-heading"
               className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
             >
-              Feed X Resmi &amp; Post Disematkan
+              Berita Resmi &amp; Pin Post X
             </h2>
             <p className="text-xs text-slate-400">
-              Timeline 4 akun resmi X + simpan post penting (redeem code,
-              livestream, pengumuman)
+              Feed pengumuman resmi 4 game (HoYoLAB, Gryphline, Elementa) +
+              simpan post X penting
             </p>
           </div>
         </button>
@@ -97,7 +92,7 @@ export function XFeedPanel({
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1 text-[11px]">
             <Pin className="h-3 w-3 text-emerald-400" />
-            <span className="text-slate-400">Disematkan</span>
+            <span className="text-slate-400">Pin X</span>
             <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
               {filteredPosts.length}
             </span>
@@ -120,7 +115,7 @@ export function XFeedPanel({
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            aria-label={expanded ? 'Tutup panel Feed X' : 'Buka panel Feed X'}
+            aria-label={expanded ? 'Tutup panel Berita Resmi' : 'Buka panel Berita Resmi'}
             className="inline-flex items-center justify-center rounded-lg border border-slate-800 bg-slate-950/70 p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-slate-100"
           >
             {expanded ? (
@@ -135,7 +130,7 @@ export function XFeedPanel({
       {/* Pintasan cepat 4 akun X selalu mudah diakses meski panel di-collapse */}
       {!expanded && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-800/70 pt-3">
-          <span className="mr-1 text-[11px] text-slate-500">Akun resmi:</span>
+          <span className="mr-1 text-[11px] text-slate-500">Akun X resmi:</span>
           {visibleGameIds.map((id) => {
             const cfg = GAMES[id];
             return (
@@ -170,17 +165,17 @@ export function XFeedPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950/80 p-1">
               <button
-                id="tab-x-timeline"
+                id="tab-official-news"
                 type="button"
-                onClick={() => setSubTab('timeline')}
+                onClick={() => setSubTab('news')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  subTab === 'timeline'
+                  subTab === 'news'
                     ? 'bg-slate-800 text-slate-100 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <MessageSquareText className="h-3.5 w-3.5" />
-                Timeline Resmi
+                <Newspaper className="h-3.5 w-3.5" />
+                Berita Resmi
               </button>
               <button
                 id="tab-x-pinned"
@@ -199,43 +194,12 @@ export function XFeedPanel({
                 </span>
               </button>
             </div>
-
-            {subTab === 'timeline' && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {visibleGameIds.map((id) => {
-                  const cfg = GAMES[id];
-                  const active = activeGameId === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setPreferredGameId(id)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
-                        active
-                          ? cfg.pillActiveClass
-                          : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${cfg.dotClass}`}
-                      />
-                      <span>{cfg.shortName}</span>
-                      <span className="hidden font-mono text-[10px] opacity-75 sm:inline">
-                        @{cfg.xHandle}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
-          {subTab === 'timeline' ? (
-            <XTimelineEmbed
-              key={activeGameConfig.xHandle}
-              handle={activeGameConfig.xHandle}
-              profileUrl={activeGameConfig.xProfileUrl}
-              gameName={activeGameConfig.name}
+          {subTab === 'news' ? (
+            <OfficialNewsFeed
+              selectedGames={selectedGames}
+              searchQuery={searchQuery}
             />
           ) : filteredPosts.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-5 py-10 text-center">
@@ -278,7 +242,7 @@ export function XFeedPanel({
 
       {pinModalOpen && (
         <PinXPostModal
-          defaultGameId={activeGameId}
+          defaultGameId={defaultModalGameId}
           onClose={() => setPinModalOpen(false)}
           onSubmit={onAddPost}
         />

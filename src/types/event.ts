@@ -94,3 +94,19 @@ export interface PinnedXPostFormValues {
   note: string;
 }
 
+export type OfficialNewsCategory = 'notice' | 'event' | 'news';
+
+export interface OfficialNewsItem {
+  id: string;
+  gameId: GameId;
+  title: string;
+  summary: string;
+  url: string;
+  imageUrl?: string;
+  category: OfficialNewsCategory;
+  sourceLabel: string;
+  /** UTC epoch milliseconds */
+  publishedAt: number;
+}
+
+
