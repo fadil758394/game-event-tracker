@@ -108,6 +108,14 @@ export async function scrapeFandomEvents(
           : `${config.wikiBaseUrl}${href}`
         : `${config.wikiBaseUrl}/wiki/${encodeURIComponent(config.pageTitle)}`;
 
+      const imgEl = firstCell.find('img').first();
+      const rawImgSrc = (
+        imgEl.attr('data-src') ??
+        imgEl.attr('src') ??
+        ''
+      ).trim();
+      const imageUrl = /^https?:\/\//i.test(rawImgSrc) ? rawImgSrc : undefined;
+
       const id = buildEventId(config.gameId, rawTitle, startTime);
       if (seenIds.has(id)) return;
       seenIds.add(id);
@@ -121,6 +129,7 @@ export async function scrapeFandomEvents(
         endTime,
         description: typeText ? `Tipe: ${typeText}` : undefined,
         sourceUrl,
+        imageUrl,
       });
     });
   });

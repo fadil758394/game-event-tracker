@@ -14,7 +14,7 @@ rules_version = '2';
 // Document ID:
 //   - Scraper events: deterministic `{gameId}_{slug}` (<= 128 chars)
 //   - Manual events: auto-generated Firestore ID (<= 128 chars)
-// Fields (all 14 fields required; no extraneous fields allowed):
+// Fields (14 required, 1 optional; no extraneous fields allowed):
 //   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
 //   - title: string (required, 1..200 chars)
 //   - category: string (required, enum: 'event' | 'banner' | 'endgame' | 'maintenance' | 'other')
@@ -22,6 +22,7 @@ rules_version = '2';
 //   - endTime: timestamp (required, UTC, must be >= startTime)
 //   - description: string (required, 0..2000 chars)
 //   - sourceUrl: string (required, 0..500 chars, empty or http(s):// URL)
+//   - imageUrl: string (optional, 0..1000 chars, empty or http(s):// URL)
 //   - source: string (required, enum: 'manual' | 'scraper', immutable on update)
 //   - completed: bool (required)
 //   - completedAt: timestamp | null (required, timestamp when completed == true, null when false)
@@ -95,7 +96,7 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidEvent(data) {
-      let eventFields = [
+      let requiredFields = [
         'gameId',
         'title',
         'category',
@@ -112,8 +113,26 @@ service cloud.firestore {
         'updatedAt'
       ];
 
-      return hasOnlyAllowedFields(eventFields) &&
-        hasRequiredFields(eventFields) &&
+      let allowedFields = [
+        'gameId',
+        'title',
+        'category',
+        'startTime',
+        'endTime',
+        'description',
+        'sourceUrl',
+        'imageUrl',
+        'source',
+        'completed',
+        'completedAt',
+        'isHidden',
+        'lastScrapedAt',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
         isValidGameId(data.gameId) &&
         data.title is string &&
         data.title.size() > 0 &&
@@ -127,6 +146,11 @@ service cloud.firestore {
         data.sourceUrl is string &&
         data.sourceUrl.size() <= 500 &&
         (data.sourceUrl == '' || isValidUrl(data.sourceUrl)) &&
+        (!('imageUrl' in data) || (
+          data.imageUrl is string &&
+          data.imageUrl.size() <= 1000 &&
+          (data.imageUrl == '' || isValidUrl(data.imageUrl))
+        )) &&
         isValidSource(data.source) &&
         isValidCompletionState(data) &&
         data.isHidden is bool &&

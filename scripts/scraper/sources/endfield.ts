@@ -26,6 +26,7 @@ interface ArkpediaEntry {
   operators?: Array<{ name?: string }>;
   weapons?: Array<{ name?: string }>;
   notice?: string;
+  cover?: string;
 }
 
 interface ArkpediaVersion {
@@ -140,6 +141,9 @@ export async function scrapeEndfield(): Promise<ScrapedEvent[]> {
         descParts.push(`Weapon: ${featuredWeapons.join(', ')}`);
       }
 
+      const rawCover = entry.cover?.trim() ?? '';
+      const imageUrl = /^https?:\/\//i.test(rawCover) ? rawCover : undefined;
+
       events.push({
         id,
         gameId: 'endfield',
@@ -154,6 +158,7 @@ export async function scrapeEndfield(): Promise<ScrapedEvent[]> {
         description: descParts.join(' · ') || undefined,
         sourceUrl:
           entry.notice?.trim() || ver.notice?.trim() || ARKPEDIA_ENDFIELD_URL,
+        imageUrl,
       });
     }
   }

@@ -18,6 +18,7 @@ import {
   getWibDayStartMs,
 } from '@/lib/time';
 import { GameEvent, GameId } from '@/types/event';
+import { EventBannerImage } from './EventBannerImage';
 
 interface TimelineGanttProps {
   events: GameEvent[];
@@ -29,7 +30,7 @@ interface TimelineGanttProps {
 
 const PAST_DAYS = 3;
 const DAY_WIDTH_PX = 56;
-const BAR_HEIGHT_PX = 34;
+const BAR_HEIGHT_PX = 38;
 const BAR_GAP_PX = 8;
 
 /**
@@ -360,140 +361,181 @@ export function TimelineGantt({
                                 12 + laneIdx * (BAR_HEIGHT_PX + BAR_GAP_PX);
                               const countdown = getCountdown(ev.endTime, now);
 
-                              return (
-                                <button
-                                  key={ev.id}
-                                  type="button"
-                                  onClick={() => onSelectEvent(ev)}
-                                  style={{
-                                    left: `${leftPx}px`,
-                                    width: `${widthPx}px`,
-                                    top: `${topPx}px`,
-                                    height: `${BAR_HEIGHT_PX}px`,
-                                  }}
-                                  title={`${ev.title}\n${formatWibDateTime(ev.startTime)} — ${formatWibDateTime(ev.endTime)}`}
-                                  className={`absolute z-10 flex items-center justify-between gap-1.5 overflow-hidden rounded-lg border px-2.5 text-left text-xs font-semibold shadow-sm transition ${
-                                    ev.completed
-                                      ? 'border-slate-700/80 bg-slate-800/65 text-slate-400 opacity-60 hover:opacity-85'
-                                      : `${game.barBgClass} ${game.barHoverClass} ${game.barBorderClass}`
-                                  }`}
-                                >
-                                  <span
-                                    className={`truncate ${
-                                      ev.completed ? 'line-through' : ''
+                                const hasBanner = Boolean(ev.imageUrl?.trim());
+                                const bannerWidthPx = Math.min(
+                                  Math.round(widthPx * 0.48),
+                                  160
+                                );
+
+                                return (
+                                  <button
+                                    key={ev.id}
+                                    type="button"
+                                    onClick={() => onSelectEvent(ev)}
+                                    style={{
+                                      left: `${leftPx}px`,
+                                      width: `${widthPx}px`,
+                                      top: `${topPx}px`,
+                                      height: `${BAR_HEIGHT_PX}px`,
+                                    }}
+                                    title={`${ev.title}\n${formatWibDateTime(ev.startTime)} — ${formatWibDateTime(ev.endTime)}`}
+                                    className={`group absolute z-10 flex items-center gap-2 overflow-hidden rounded-lg border px-2.5 text-left text-xs font-semibold shadow-sm transition ${
+                                      hasBanner ? 'justify-start' : 'justify-between'
+                                    } ${
+                                      ev.completed
+                                        ? 'border-slate-700/80 bg-slate-800/65 text-slate-400 opacity-60 hover:opacity-85'
+                                        : `${game.barBgClass} ${game.barHoverClass} ${game.barBorderClass}`
                                     }`}
                                   >
-                                    {ev.completed ? '✓ ' : ''}
-                                    {ev.title}
-                                  </span>
-                                  {widthPx > 140 && !ev.completed && (
+                                    {hasBanner && (
+                                      <EventBannerImage
+                                        src={ev.imageUrl}
+                                        alt=""
+                                        className={`pointer-events-none absolute bottom-0 right-0 top-0 h-full object-cover object-center transition-opacity ${
+                                          ev.completed
+                                            ? 'opacity-30 grayscale'
+                                            : widthPx < 100
+                                              ? 'opacity-45'
+                                              : 'opacity-95 group-hover:opacity-100'
+                                        }`}
+                                        style={{
+                                          width: `${bannerWidthPx}px`,
+                                          WebkitMaskImage:
+                                            'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 28%, black 72%, black 100%)',
+                                          maskImage:
+                                            'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 28%, black 72%, black 100%)',
+                                        }}
+                                      />
+                                    )}
                                     <span
-                                      suppressHydrationWarning
-                                      className="shrink-0 rounded bg-black/20 px-1.5 py-0.5 font-mono text-[10px]"
+                                      className={`relative z-10 truncate ${
+                                        ev.completed ? 'line-through' : ''
+                                      }`}
                                     >
-                                      {countdown.label}
+                                      {ev.completed ? '✓ ' : ''}
+                                      {ev.title}
                                     </span>
-                                  )}
-                                </button>
-                              );
-                            })
-                          )
-                        )}
-                      </div>
-                    );
-                  })}
+                                    {widthPx > 140 && !ev.completed && (
+                                      <span
+                                        suppressHydrationWarning
+                                        className={`relative z-10 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                                          hasBanner
+                                            ? 'bg-slate-950/60 text-white backdrop-blur-[2px]'
+                                            : 'bg-black/20'
+                                        }`}
+                                      >
+                                        {countdown.label}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      ) : (
-        /* Compact List View (Sangat enak di HP) */
-        <div className="space-y-2.5">
-          {sortedForList.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-500">
-              Tidak ada event yang cocok dengan filter saat ini.
-            </p>
-          ) : (
-            sortedForList.map((ev) => {
-              const game = GAMES[ev.gameId];
-              const countdown = getCountdown(ev.endTime, now);
-              return (
-                <div
-                  key={ev.id}
-                  onClick={() => onSelectEvent(ev)}
-                  className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-[#171c29] p-3.5 transition hover:border-slate-700 ${
-                    ev.completed ? 'opacity-55' : ''
-                  }`}
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleComplete(ev);
-                      }}
-                      aria-label={
-                        ev.completed ? 'Batalkan selesai' : 'Tandai selesai'
-                      }
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-                        ev.completed
-                          ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                          : 'border-slate-600 bg-slate-900 text-transparent hover:border-emerald-400'
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5 stroke-[3]" />
-                    </button>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`}
-                          />
-                          {game.shortName}
-                        </span>
-                        <span className="text-[10px] text-slate-500">
-                          {CATEGORY_LABELS[ev.category]}
-                        </span>
-                      </div>
-                      <p
-                        className={`mt-1 truncate text-sm font-semibold text-slate-100 ${
-                          ev.completed ? 'line-through text-slate-400' : ''
-                        }`}
-                      >
-                        {ev.title}
-                      </p>
-                      <p
-                        className="mt-0.5 font-mono text-[11px] text-slate-400"
-                        suppressHydrationWarning
-                      >
-                        Sampai {formatWibDateTime(ev.endTime)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <span
-                    suppressHydrationWarning
-                    className={`shrink-0 rounded-md px-2 py-1 font-mono text-[11px] font-semibold ${
-                      ev.completed
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : countdown.urgency === 'critical'
-                          ? 'bg-rose-500/20 text-rose-300'
-                          : countdown.urgency === 'warning'
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : 'bg-slate-800 text-slate-300'
+        ) : (
+          /* Compact List View (Sangat enak di HP) */
+          <div className="space-y-2.5">
+            {sortedForList.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-500">
+                Tidak ada event yang cocok dengan filter saat ini.
+              </p>
+            ) : (
+              sortedForList.map((ev) => {
+                const game = GAMES[ev.gameId];
+                const countdown = getCountdown(ev.endTime, now);
+                return (
+                  <div
+                    key={ev.id}
+                    onClick={() => onSelectEvent(ev)}
+                    className={`relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-xl border border-slate-800/80 bg-[#171c29] p-3.5 transition hover:border-slate-700 ${
+                      ev.completed ? 'opacity-55' : ''
                     }`}
                   >
-                    {ev.completed ? 'Selesai' : countdown.label}
-                  </span>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
+                    <div className="flex min-w-0 items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleComplete(ev);
+                        }}
+                        aria-label={
+                          ev.completed ? 'Batalkan selesai' : 'Tandai selesai'
+                        }
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                          ev.completed
+                            ? 'border-emerald-500 bg-emerald-500 text-slate-950'
+                            : 'border-slate-600 bg-slate-900 text-transparent hover:border-emerald-400'
+                        }`}
+                      >
+                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      </button>
+
+                      {ev.imageUrl && (
+                        <EventBannerImage
+                          src={ev.imageUrl}
+                          alt={ev.title}
+                          className="h-11 w-20 shrink-0 rounded-lg border border-slate-700/70 object-cover object-center sm:h-12 sm:w-24"
+                        />
+                      )}
+
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`}
+                            />
+                            {game.shortName}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {CATEGORY_LABELS[ev.category]}
+                          </span>
+                        </div>
+                        <p
+                          className={`mt-1 truncate text-sm font-semibold text-slate-100 ${
+                            ev.completed ? 'line-through text-slate-400' : ''
+                          }`}
+                        >
+                          {ev.title}
+                        </p>
+                        <p
+                          className="mt-0.5 font-mono text-[11px] text-slate-400"
+                          suppressHydrationWarning
+                        >
+                          Sampai {formatWibDateTime(ev.endTime)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      suppressHydrationWarning
+                      className={`shrink-0 rounded-md px-2 py-1 font-mono text-[11px] font-semibold ${
+                        ev.completed
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : countdown.urgency === 'critical'
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : countdown.urgency === 'warning'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {ev.completed ? 'Selesai' : countdown.label}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
     </section>
   );
 }

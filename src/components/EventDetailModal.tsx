@@ -12,6 +12,7 @@ import {
 import { CATEGORY_LABELS, GAMES } from '@/lib/games';
 import { formatWibDateTime, getCountdown } from '@/lib/time';
 import { GameEvent } from '@/types/event';
+import { EventBannerImage } from './EventBannerImage';
 
 interface EventDetailModalProps {
   event: GameEvent | null;
@@ -73,6 +74,16 @@ export function EventDetailModal({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {event.imageUrl && (
+          <div className="mt-4 overflow-hidden rounded-xl border border-slate-800/90 bg-[#0c1018]">
+            <EventBannerImage
+              src={event.imageUrl}
+              alt={event.title}
+              className="max-h-44 w-full object-cover object-center"
+            />
+          </div>
+        )}
 
         <h3
           id="detail-modal-title"

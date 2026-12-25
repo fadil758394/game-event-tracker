@@ -70,6 +70,16 @@ export async function scrapeSilverPalace(): Promise<ScrapedEvent[]> {
             : `${SILVER_PALACE_BASE_URL}${href}`
           : SILVER_PALACE_CALENDAR_URL;
 
+        const rawArtSrc =
+          $bar.next('button.cal-art').find('img').attr('src')?.trim() ||
+          $bar.find('img.cal-bar__image').attr('src')?.trim() ||
+          '';
+        const imageUrl = rawArtSrc
+          ? rawArtSrc.startsWith('http')
+            ? rawArtSrc
+            : `${SILVER_PALACE_BASE_URL}${rawArtSrc.startsWith('/') ? '' : '/'}${rawArtSrc}`
+          : undefined;
+
         const id = buildEventId('silver_palace', title, startTime);
         if (seenIds.has(id)) return;
         seenIds.add(id);
@@ -83,6 +93,7 @@ export async function scrapeSilverPalace(): Promise<ScrapedEvent[]> {
           endTime,
           description,
           sourceUrl,
+          imageUrl,
         });
       });
   });

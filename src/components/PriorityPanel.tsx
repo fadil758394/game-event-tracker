@@ -4,6 +4,7 @@ import { AlertTriangle, Check, CheckCircle2, Clock, ExternalLink } from 'lucide-
 import { CATEGORY_LABELS, GAMES } from '@/lib/games';
 import { PRIORITY_WINDOW_MS, formatWibDateTime, getCountdown } from '@/lib/time';
 import { GameEvent } from '@/types/event';
+import { EventBannerImage } from './EventBannerImage';
 
 interface PriorityPanelProps {
   events: GameEvent[];
@@ -80,12 +81,26 @@ export function PriorityPanel({
               <article
                 key={ev.id}
                 onClick={() => onSelectEvent(ev)}
-                className="group relative flex cursor-pointer flex-col justify-between gap-3 rounded-xl border border-slate-800/90 bg-[#171c29] p-4 transition hover:border-slate-700 hover:bg-[#1b2131]"
+                className="group relative flex cursor-pointer flex-col justify-between gap-3 overflow-hidden rounded-xl border border-slate-800/90 bg-[#171c29] p-4 transition hover:border-slate-700 hover:bg-[#1b2131]"
               >
+                {ev.imageUrl && (
+                  <EventBannerImage
+                    src={ev.imageUrl}
+                    alt=""
+                    className="pointer-events-none absolute right-0 top-0 h-24 w-44 object-cover object-center opacity-35 transition-opacity group-hover:opacity-50"
+                    style={{
+                      WebkitMaskImage:
+                        'linear-gradient(215deg, black 0%, rgba(0,0,0,0.65) 45%, transparent 90%)',
+                      maskImage:
+                        'linear-gradient(215deg, black 0%, rgba(0,0,0,0.65) 45%, transparent 90%)',
+                    }}
+                  />
+                )}
+
                 {/* Top row: Game badge + Countdown */}
-                <div className="flex items-start justify-between gap-2">
+                <div className="relative z-10 flex items-start justify-between gap-2">
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${game.badgeClass}`}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold backdrop-blur-[2px] ${game.badgeClass}`}
                   >
                     <span className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`} />
                     {game.shortName}
@@ -93,10 +108,10 @@ export function PriorityPanel({
 
                   <span
                     suppressHydrationWarning
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-bold ${
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-bold backdrop-blur-[2px] ${
                       isCritical
-                        ? 'bg-rose-500/20 text-rose-300'
-                        : 'bg-amber-500/20 text-amber-300'
+                        ? 'bg-rose-500/25 text-rose-200'
+                        : 'bg-amber-500/25 text-amber-200'
                     }`}
                   >
                     <Clock className="h-3 w-3" />

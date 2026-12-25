@@ -76,6 +76,7 @@ export function useEvents(): UseEventsResult {
               endTime: toEpochMs(data.endTime),
               description: data.description ?? '',
               sourceUrl: data.sourceUrl ?? '',
+              imageUrl: data.imageUrl ?? '',
               source: data.source === 'scraper' ? 'scraper' : 'manual',
               completed: Boolean(data.completed),
               completedAt: data.completedAt ? toEpochMs(data.completedAt) : null,
@@ -179,6 +180,7 @@ export function useEvents(): UseEventsResult {
           endTime: Timestamp.fromMillis(values.endTime),
           description: values.description?.trim() ?? '',
           sourceUrl: values.sourceUrl?.trim() ?? '',
+          imageUrl: values.imageUrl?.trim() ?? '',
           source: 'manual',
           completed: false,
           completedAt: null,
@@ -199,6 +201,7 @@ export function useEvents(): UseEventsResult {
         endTime: values.endTime,
         description: values.description?.trim() ?? '',
         sourceUrl: values.sourceUrl?.trim() ?? '',
+        imageUrl: values.imageUrl?.trim() ?? '',
         source: 'manual',
         completed: false,
         completedAt: null,
@@ -224,6 +227,7 @@ export function useEvents(): UseEventsResult {
           endTime: Timestamp.fromMillis(values.endTime),
           description: values.description?.trim() ?? '',
           sourceUrl: values.sourceUrl?.trim() ?? '',
+          imageUrl: values.imageUrl?.trim() ?? '',
           updatedAt: Timestamp.fromMillis(now),
         });
         return;
@@ -242,6 +246,7 @@ export function useEvents(): UseEventsResult {
                   endTime: values.endTime,
                   description: values.description?.trim() ?? '',
                   sourceUrl: values.sourceUrl?.trim() ?? '',
+                  imageUrl: values.imageUrl?.trim() ?? '',
                   updatedAt: now,
                 }
               : item
@@ -289,6 +294,7 @@ export function useEvents(): UseEventsResult {
             endTime: Timestamp.fromMillis(ev.endTime),
             description: ev.description ?? '',
             sourceUrl: ev.sourceUrl ?? '',
+            imageUrl: ev.imageUrl ?? '',
             source: ev.source,
             completed: ev.completed,
             completedAt: ev.completedAt ? Timestamp.fromMillis(ev.completedAt) : null,

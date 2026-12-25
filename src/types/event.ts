@@ -20,6 +20,7 @@ export interface GameEvent {
   endTime: number;
   description?: string;
   sourceUrl?: string;
+  imageUrl?: string;
   source: EventSource;
   completed: boolean;
   completedAt?: number | null;
@@ -37,6 +38,7 @@ export interface EventFormValues {
   endTime: number;
   description?: string;
   sourceUrl?: string;
+  imageUrl?: string;
 }
 
 export interface ScraperStatus {

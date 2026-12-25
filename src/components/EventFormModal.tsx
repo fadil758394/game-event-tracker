@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { CATEGORY_LABELS, GAME_ORDER, GAMES } from '@/lib/games';
 import { DAY_MS, fromWibDateTimeInput, toWibDateTimeInput } from '@/lib/time';
 import { EventCategory, EventFormValues, GameEvent, GameId } from '@/types/event';
+import { EventBannerImage } from './EventBannerImage';
 
 interface EventFormModalProps {
   editingEvent: GameEvent | null;
@@ -38,6 +39,7 @@ export function EventFormModal({
   );
   const [description, setDescription] = useState(editingEvent?.description ?? '');
   const [sourceUrl, setSourceUrl] = useState(editingEvent?.sourceUrl ?? '');
+  const [imageUrl, setImageUrl] = useState(editingEvent?.imageUrl ?? '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -69,6 +71,7 @@ export function EventFormModal({
           endTime,
           description: description.trim(),
           sourceUrl: sourceUrl.trim(),
+          imageUrl: imageUrl.trim(),
         },
         editingEvent?.id
       );
@@ -251,6 +254,33 @@ export function EventFormModal({
               placeholder="https://..."
               className="w-full rounded-xl border border-slate-700/80 bg-[#0c1018] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-sky-500"
             />
+          </div>
+
+          {/* Banner Image URL */}
+          <div>
+            <label
+              htmlFor="input-image-url"
+              className="mb-1.5 block text-xs font-medium text-slate-300"
+            >
+              URL Gambar Banner (Opsional)
+            </label>
+            <input
+              id="input-image-url"
+              type="url"
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              placeholder="https://.../banner.webp"
+              className="w-full rounded-xl border border-slate-700/80 bg-[#0c1018] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-sky-500"
+            />
+            {imageUrl.trim() && (
+              <div className="mt-2 overflow-hidden rounded-lg border border-slate-800 bg-[#0c1018]">
+                <EventBannerImage
+                  src={imageUrl}
+                  alt="Preview banner"
+                  className="h-16 w-full object-cover object-center"
+                />
+              </div>
+            )}
           </div>
 
           {error && (

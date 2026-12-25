@@ -19,6 +19,7 @@ export interface ScrapedEvent {
   endTime: number;
   description?: string;
   sourceUrl?: string;
+  imageUrl?: string;
 }
 
 export interface ScraperRunResult {

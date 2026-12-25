@@ -79,12 +79,15 @@ async function main() {
     const meta = SCRAPERS.find((s) => s.gameId === result.gameId)!;
     if (result.ok) {
       successCount += 1;
-      console.log(`✅ [${meta.label}] Berhasil mengambil ${result.events.length} event.`);
+      const withBanner = result.events.filter((ev) => Boolean(ev.imageUrl)).length;
+      console.log(
+        `✅ [${meta.label}] Berhasil mengambil ${result.events.length} event (${withBanner} dengan gambar banner).`
+      );
 
       if (DRY_RUN) {
         result.events.slice(0, 4).forEach((ev) => {
           console.log(
-            `   • (${ev.category}) ${ev.title} | ${formatWib(ev.startTime)} -> ${formatWib(ev.endTime)} WIB`
+            `   • (${ev.category}) ${ev.title} | ${formatWib(ev.startTime)} -> ${formatWib(ev.endTime)} WIB${ev.imageUrl ? ' [banner]' : ''}`
           );
         });
         if (result.events.length > 4) {
