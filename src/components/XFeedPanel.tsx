@@ -34,7 +34,7 @@ export function XFeedPanel({
   onAddPost,
   onDeletePost,
 }: XFeedPanelProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const [subTab, setSubTab] = useState<ActiveSubTab>('news');
   const [pinModalOpen, setPinModalOpen] = useState(false);
 
