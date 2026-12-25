@@ -3,7 +3,11 @@ import {
   recordScraperStatus,
   safeUpsertGameEvents,
 } from './firebaseAdmin';
-import { runUrgentEventNotifications } from './notifier';
+import {
+  ScraperFailureItem,
+  runUrgentEventNotifications,
+  sendScraperErrorNotifications,
+} from './notifier';
 import { scrapeEndfield } from './sources/endfield';
 import { scrapeGenshin } from './sources/genshin';
 import { scrapeHsr } from './sources/hsr';
@@ -114,6 +118,25 @@ async function main() {
   );
 
   if (!DRY_RUN && db) {
+    const failures: ScraperFailureItem[] = results
+      .filter((r) => !r.ok || r.events.length === 0)
+      .map((r) => ({
+        gameId: r.gameId,
+        reason: r.ok
+          ? 'Mengembalikan 0 event (kemungkinan struktur halaman sumber berubah).'
+          : r.errorMessage || 'Error tidak diketahui',
+      }));
+
+    if (failures.length > 0) {
+      try {
+        await sendScraperErrorNotifications(failures);
+      } catch (err) {
+        console.warn(
+          `⚠️  [Notifier] Gagal mengirim alert error scraper: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }
+
     try {
       await runUrgentEventNotifications(db);
     } catch (err) {

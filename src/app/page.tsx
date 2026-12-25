@@ -1,26 +1,47 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, LogIn, ShieldAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CalendarRange,
+  ExternalLink,
+  Gift,
+  LayoutGrid,
+  ListChecks,
+  LogIn,
+  Newspaper,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
 import { DailyResetPanel } from '@/components/DailyResetPanel';
+import { EndgameTrackerPanel } from '@/components/EndgameTrackerPanel';
 import { EventDetailModal } from '@/components/EventDetailModal';
 import { EventFormModal } from '@/components/EventFormModal';
 import { FilterBar } from '@/components/FilterBar';
+import { GachaPlannerPanel } from '@/components/GachaPlannerPanel';
 import { Header } from '@/components/Header';
 import { HiddenEventsModal } from '@/components/HiddenEventsModal';
 import { PriorityPanel } from '@/components/PriorityPanel';
+import { RedeemCodesPanel } from '@/components/RedeemCodesPanel';
 import { ScraperStatusModal } from '@/components/ScraperStatusModal';
+import {
+  AppBackupPayload,
+  SettingsBackupModal,
+} from '@/components/SettingsBackupModal';
 import { TimelineGantt } from '@/components/TimelineGantt';
 import { XFeedPanel } from '@/components/XFeedPanel';
 import { useAuth } from '@/hooks/useAuth';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
 import { useDailySync } from '@/hooks/useDailySync';
+import { useEndgameTracker } from '@/hooks/useEndgameTracker';
 import { useEvents } from '@/hooks/useEvents';
+import { useGachaPlans } from '@/hooks/useGachaPlans';
 import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
+import { useRedeemCodes } from '@/hooks/useRedeemCodes';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
 import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
 import {
+  DashboardTab,
   EventCategory,
   EventFormValues,
   GameEvent,
@@ -33,6 +54,20 @@ const ALL_CATEGORIES: EventCategory[] = [
   'endgame',
   'maintenance',
   'other',
+];
+
+const HIATUS_STORAGE_KEY = 'game-event-tracker-hiatus-games-v1';
+
+const DASHBOARD_TABS: Array<{
+  id: DashboardTab;
+  label: string;
+  icon: typeof LayoutGrid;
+}> = [
+  { id: 'all', label: 'Semua', icon: LayoutGrid },
+  { id: 'overview', label: 'Ringkasan', icon: ListChecks },
+  { id: 'timeline', label: 'Timeline', icon: CalendarRange },
+  { id: 'planner', label: 'Planner & Kode', icon: Gift },
+  { id: 'feed', label: 'Berita & X', icon: Newspaper },
 ];
 
 export default function HomePage() {
@@ -59,9 +94,11 @@ export default function HomePage() {
     addEvent,
     updateEvent,
     savePersonalNote,
+    saveSubtasks,
     deleteEvent,
     restoreEvent,
     seedDummyData,
+    replaceAllLocal: replaceLocalEvents,
   } = useEvents(canSyncCloud);
 
   const { statuses: scraperStatuses } = useScraperStatus(canSyncCloud);
@@ -86,23 +123,65 @@ export default function HomePage() {
     addPinnedPost,
     deletePinnedPost,
   } = usePinnedXPosts(canSyncCloud);
+  const {
+    codes: redeemCodes,
+    error: redeemCodesError,
+    addCode: addRedeemCode,
+    toggleClaimed: toggleRedeemClaimed,
+    deleteCode: deleteRedeemCode,
+    replaceAllLocal: replaceLocalRedeemCodes,
+  } = useRedeemCodes(canSyncCloud);
+  const {
+    plans: gachaPlans,
+    error: gachaPlansError,
+    addPlan: addGachaPlan,
+    updatePlan: updateGachaPlan,
+    deletePlan: deleteGachaPlan,
+    replaceAllLocal: replaceLocalGachaPlans,
+  } = useGachaPlans(canSyncCloud);
+  const {
+    progressMap: endgameProgressMap,
+    error: endgameError,
+    updateProgress: updateEndgameProgress,
+    replaceAllLocal: replaceLocalEndgameProgress,
+  } = useEndgameTracker(canSyncCloud);
 
   const [now, setNow] = useState<number>(0);
+  const [hiatusGames, setHiatusGames] = useState<GameId[]>([]);
   const [selectedGames, setSelectedGames] = useState<GameId[]>([...GAME_ORDER]);
   const [selectedCategories, setSelectedCategories] = useState<EventCategory[]>(
     [...ALL_CATEGORIES]
   );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showCompleted, setShowCompleted] = useState<boolean>(true);
+  const [activeTab, setActiveTab] = useState<DashboardTab>('all');
   const [detailEventId, setDetailEventId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState<boolean>(false);
   const [editingEvent, setEditingEvent] = useState<GameEvent | null>(null);
   const [scraperModalOpen, setScraperModalOpen] = useState<boolean>(false);
   const [hiddenModalOpen, setHiddenModalOpen] = useState<boolean>(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
 
   // Real-time 1-second ticker untuk countdown WIB (dimulai di client setelah mount)
   useEffect(() => {
-    const initialTick = setTimeout(() => setNow(Date.now()), 0);
+    const initialTick = setTimeout(() => {
+      setNow(Date.now());
+      try {
+        const raw = window.localStorage.getItem(HIATUS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as GameId[];
+          if (Array.isArray(parsed)) {
+            const valid = parsed.filter((id) => GAME_ORDER.includes(id));
+            if (valid.length < GAME_ORDER.length) {
+              setHiatusGames(valid);
+              setSelectedGames(GAME_ORDER.filter((id) => !valid.includes(id)));
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 0);
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => {
       clearTimeout(initialTick);
@@ -110,18 +189,52 @@ export default function HomePage() {
     };
   }, []);
 
-  const handleToggleGame = (gameId: GameId) => {
-    setSelectedGames((prev) => {
-      if (prev.includes(gameId)) {
-        if (prev.length === 1) return [...GAME_ORDER];
-        return prev.filter((id) => id !== gameId);
+  const availableGames = useMemo(
+    () => GAME_ORDER.filter((id) => !hiatusGames.includes(id)),
+    [hiatusGames]
+  );
+
+  const handleToggleHiatusGame = useCallback((gameId: GameId) => {
+    setHiatusGames((prev) => {
+      const exists = prev.includes(gameId);
+      const next = exists
+        ? prev.filter((id) => id !== gameId)
+        : prev.length >= GAME_ORDER.length - 1
+          ? prev
+          : [...prev, gameId];
+      try {
+        window.localStorage.setItem(HIATUS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
       }
-      return [...prev, gameId];
+      const nextAvailable = GAME_ORDER.filter((id) => !next.includes(id));
+      setSelectedGames((cur) => {
+        if (exists) {
+          return Array.from(new Set([...cur, gameId]));
+        }
+        const filtered = cur.filter((id) => id !== gameId);
+        return filtered.length > 0 ? filtered : nextAvailable;
+      });
+      return next;
     });
-  };
+  }, []);
+
+  const handleToggleGame = useCallback(
+    (gameId: GameId) => {
+      if (!availableGames.includes(gameId)) return;
+      setSelectedGames((prev) => {
+        if (prev.includes(gameId)) {
+          if (prev.length === 1) return [...availableGames];
+          return prev.filter((id) => id !== gameId);
+        }
+        return [...prev, gameId];
+      });
+    },
+    [availableGames]
+  );
 
   const handleSelectAllGames = () => {
-    setSelectedGames([...GAME_ORDER]);
+    setSelectedGames([...availableGames]);
   };
 
   const handleToggleCategory = (category: EventCategory) => {
@@ -137,6 +250,53 @@ export default function HomePage() {
   const handleSelectAllCategories = () => {
     setSelectedCategories([...ALL_CATEGORIES]);
   };
+
+  // Global keyboard shortcuts (Desktop)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.key === 'Escape') {
+        setDetailEventId(null);
+        setFormOpen(false);
+        setEditingEvent(null);
+        setScraperModalOpen(false);
+        setHiddenModalOpen(false);
+        setSettingsModalOpen(false);
+        return;
+      }
+
+      if (isEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        document.getElementById('input-search-events')?.focus();
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        setEditingEvent(null);
+        setFormOpen(true);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setSettingsModalOpen((v) => !v);
+      } else if (e.key >= '1' && e.key <= '4') {
+        const idx = Number(e.key) - 1;
+        const gameId = GAME_ORDER[idx];
+        if (gameId && availableGames.includes(gameId)) {
+          e.preventDefault();
+          handleToggleGame(gameId);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [availableGames, handleToggleGame]);
 
   const countsByGame = useMemo(() => {
     const counts: Record<GameId, number> = {
@@ -226,8 +386,130 @@ export default function HomePage() {
     }
   };
 
+  const handleTriggerScraper = async (): Promise<{
+    ok: boolean;
+    message: string;
+  }> => {
+    if (!user) {
+      return {
+        ok: false,
+        message: 'Harus login sebagai owner untuk memicu scraper.',
+      };
+    }
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/trigger-scraper', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      message?: string;
+      error?: string;
+    };
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: data.error || `Gagal memicu scraper (HTTP ${res.status}).`,
+      };
+    }
+    return {
+      ok: true,
+      message: data.message || 'Auto-scraper berhasil dipicu!',
+    };
+  };
+
+  const handleImportBackup = async (
+    payload: AppBackupPayload
+  ): Promise<string> => {
+    if (payload.hiatusGames.length < GAME_ORDER.length) {
+      const validHiatus = payload.hiatusGames.filter((id) =>
+        GAME_ORDER.includes(id)
+      );
+      setHiatusGames(validHiatus);
+      setSelectedGames(GAME_ORDER.filter((id) => !validHiatus.includes(id)));
+      try {
+        window.localStorage.setItem(
+          HIATUS_STORAGE_KEY,
+          JSON.stringify(validHiatus)
+        );
+      } catch {
+        // ignore
+      }
+    }
+
+    if (mode === 'local') {
+      if (payload.events.length > 0) replaceLocalEvents(payload.events);
+      if (payload.redeemCodes.length > 0)
+        replaceLocalRedeemCodes(payload.redeemCodes);
+      if (payload.gachaPlans.length > 0)
+        replaceLocalGachaPlans(payload.gachaPlans);
+      if (Object.keys(payload.endgameProgress).length > 0)
+        replaceLocalEndgameProgress(payload.endgameProgress);
+      return `Backup lokal dipulihkan (${payload.events.length} event, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan).`;
+    }
+
+    // Mode Firestore: impor secara aman lewat API client tervalidasi
+    let importedEvents = 0;
+    for (const ev of payload.events) {
+      if (ev.source === 'manual') {
+        await addEvent({
+          gameId: ev.gameId,
+          title: ev.title,
+          category: ev.category,
+          startTime: ev.startTime,
+          endTime: ev.endTime,
+          description: ev.description,
+          personalNote: ev.personalNote,
+          sourceUrl: ev.sourceUrl,
+          imageUrl: ev.imageUrl,
+        });
+        importedEvents += 1;
+      }
+    }
+    for (const code of payload.redeemCodes) {
+      await addRedeemCode({
+        gameId: code.gameId,
+        code: code.code,
+        rewards: code.rewards,
+        expiresAt: code.expiresAt,
+        sourceUrl: code.sourceUrl,
+      });
+    }
+    for (const plan of payload.gachaPlans) {
+      await addGachaPlan({
+        gameId: plan.gameId,
+        targetName: plan.targetName,
+        targetDate: plan.targetDate,
+        currentCurrency: plan.currentCurrency,
+        currentPulls: plan.currentPulls,
+        pityCount: plan.pityCount,
+        guaranteed: plan.guaranteed,
+        targetPulls: plan.targetPulls,
+        monthlyPass: plan.monthlyPass,
+        notes: plan.notes,
+      });
+    }
+    for (const prog of Object.values(payload.endgameProgress)) {
+      await updateEndgameProgress({
+        gameId: prog.gameId,
+        modeKey: prog.modeKey,
+        cycleKey: prog.cycleKey,
+        stars: prog.stars,
+        maxStars: prog.maxStars,
+      });
+    }
+    return `Import Firestore selesai (${importedEvents} event manual, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan).`;
+  };
+
   const currentHref =
     typeof window !== 'undefined' ? window.location.href : '/';
+
+  const showOverview = activeTab === 'all' || activeTab === 'overview';
+  const showTimeline = activeTab === 'all' || activeTab === 'timeline';
+  const showPlanner = activeTab === 'all' || activeTab === 'planner';
+  const showFeed = activeTab === 'all' || activeTab === 'feed';
 
   return (
     <div className="min-h-screen bg-[#090b10] pb-14">
@@ -242,6 +524,7 @@ export default function HomePage() {
         onSignOut={signOutUser}
         scraperStatuses={scraperStatuses}
         onOpenScraperStatus={() => setScraperModalOpen(true)}
+        onOpenSettings={() => setSettingsModalOpen(true)}
         onAddClick={handleOpenAdd}
         onSeedDummy={seedDummyData}
       />
@@ -335,6 +618,7 @@ export default function HomePage() {
         )}
 
         <FilterBar
+          availableGames={availableGames}
           selectedGames={selectedGames}
           onToggleGame={handleToggleGame}
           onSelectAllGames={handleSelectAllGames}
@@ -352,6 +636,33 @@ export default function HomePage() {
           onOpenHiddenEvents={() => setHiddenModalOpen(true)}
         />
 
+        {/* Navigation Tabs (memudahkan navigasi cepat di HP/PWA maupun Desktop) */}
+        <nav
+          aria-label="Tab bagian dashboard"
+          className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-800/80 bg-[#11151f] p-1.5"
+        >
+          {DASHBOARD_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                id={`tab-${tab.id}`}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
+                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
         {loading || authLoading || now === 0 ? (
           <div className="space-y-4">
             <div className="h-20 animate-pulse rounded-2xl border border-slate-800/80 bg-[#11151f]" />
@@ -360,41 +671,82 @@ export default function HomePage() {
           </div>
         ) : (
           <>
-            <DailyResetPanel
-              now={now}
-              selectedGames={selectedGames}
-              checkedMap={checkedMap}
-              onToggleTask={toggleTask}
-              syncData={syncData}
-              syncing={dailySyncing}
-              syncError={dailySyncError}
-              canFetchSync={canFetchSync}
-              onRefreshSync={refreshSync}
-            />
+            {showOverview && (
+              <>
+                <DailyResetPanel
+                  now={now}
+                  selectedGames={selectedGames}
+                  checkedMap={checkedMap}
+                  onToggleTask={toggleTask}
+                  syncData={syncData}
+                  syncing={dailySyncing}
+                  syncError={dailySyncError}
+                  canFetchSync={canFetchSync}
+                  onRefreshSync={refreshSync}
+                />
 
-            <PriorityPanel
-              events={filteredEvents}
-              now={now}
-              onToggleComplete={toggleComplete}
-              onSelectEvent={(ev) => setDetailEventId(ev.id)}
-            />
+                <PriorityPanel
+                  events={filteredEvents}
+                  now={now}
+                  onToggleComplete={toggleComplete}
+                  onSelectEvent={(ev) => setDetailEventId(ev.id)}
+                />
 
-            <TimelineGantt
-              events={visibleTimelineEvents}
-              selectedGames={selectedGames}
-              now={now}
-              onSelectEvent={(ev) => setDetailEventId(ev.id)}
-              onToggleComplete={toggleComplete}
-            />
+                <EndgameTrackerPanel
+                  now={now}
+                  selectedGames={selectedGames}
+                  progressMap={endgameProgressMap}
+                  error={endgameError}
+                  onUpdateProgress={updateEndgameProgress}
+                />
+              </>
+            )}
 
-            <XFeedPanel
-              selectedGames={selectedGames}
-              searchQuery={searchQuery}
-              posts={pinnedXPosts}
-              error={pinnedXError}
-              onAddPost={addPinnedPost}
-              onDeletePost={deletePinnedPost}
-            />
+            {showTimeline && (
+              <TimelineGantt
+                events={visibleTimelineEvents}
+                selectedGames={selectedGames}
+                now={now}
+                onSelectEvent={(ev) => setDetailEventId(ev.id)}
+                onToggleComplete={toggleComplete}
+              />
+            )}
+
+            {showPlanner && (
+              <>
+                <RedeemCodesPanel
+                  codes={redeemCodes}
+                  selectedGames={selectedGames}
+                  now={now}
+                  error={redeemCodesError}
+                  onAddCode={addRedeemCode}
+                  onToggleClaimed={toggleRedeemClaimed}
+                  onDeleteCode={deleteRedeemCode}
+                />
+
+                <GachaPlannerPanel
+                  plans={gachaPlans}
+                  events={events}
+                  selectedGames={selectedGames}
+                  now={now}
+                  error={gachaPlansError}
+                  onAddPlan={addGachaPlan}
+                  onUpdatePlan={updateGachaPlan}
+                  onDeletePlan={deleteGachaPlan}
+                />
+              </>
+            )}
+
+            {showFeed && (
+              <XFeedPanel
+                selectedGames={selectedGames}
+                searchQuery={searchQuery}
+                posts={pinnedXPosts}
+                error={pinnedXError}
+                onAddPost={addPinnedPost}
+                onDeletePost={deletePinnedPost}
+              />
+            )}
           </>
         )}
       </main>
@@ -405,6 +757,7 @@ export default function HomePage() {
         onClose={() => setDetailEventId(null)}
         onToggleComplete={toggleComplete}
         onSaveNote={savePersonalNote}
+        onSaveSubtasks={saveSubtasks}
         onEdit={handleOpenEdit}
         onDelete={deleteEvent}
       />
@@ -425,6 +778,8 @@ export default function HomePage() {
         <ScraperStatusModal
           statuses={scraperStatuses}
           mode={mode}
+          canTrigger={canSyncCloud}
+          onTriggerScraper={handleTriggerScraper}
           onClose={() => setScraperModalOpen(false)}
         />
       )}
@@ -434,6 +789,24 @@ export default function HomePage() {
           events={hiddenEvents}
           onRestore={restoreEvent}
           onClose={() => setHiddenModalOpen(false)}
+        />
+      )}
+
+      {settingsModalOpen && (
+        <SettingsBackupModal
+          mode={mode}
+          hiatusGames={hiatusGames}
+          onToggleHiatusGame={handleToggleHiatusGame}
+          backupData={{
+            events: [...events, ...hiddenEvents],
+            redeemCodes,
+            gachaPlans,
+            endgameProgress: endgameProgressMap,
+            pinnedXPosts,
+            hiatusGames,
+          }}
+          onImportBackup={handleImportBackup}
+          onClose={() => setSettingsModalOpen(false)}
         />
       )}
     </div>

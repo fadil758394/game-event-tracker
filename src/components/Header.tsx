@@ -9,6 +9,7 @@ import {
   LogOut,
   Plus,
   RotateCcw,
+  Settings2,
   ShieldAlert,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
@@ -29,6 +30,7 @@ interface HeaderProps {
   onSignOut: () => void;
   scraperStatuses: Record<GameId, ScraperStatus | null>;
   onOpenScraperStatus: () => void;
+  onOpenSettings: () => void;
   onAddClick: () => void;
   onSeedDummy: () => void;
 }
@@ -44,6 +46,7 @@ export function Header({
   onSignOut,
   scraperStatuses,
   onOpenScraperStatus,
+  onOpenSettings,
   onAddClick,
   onSeedDummy,
 }: HeaderProps) {
@@ -169,6 +172,17 @@ export function Header({
               </button>
             )
           )}
+
+          <button
+            id="btn-open-settings"
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white"
+            title="Pengaturan, Mode Hiatus, Backup JSON & Shortcuts (?)"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Pengaturan</span>
+          </button>
 
           <button
             id="btn-reset-dummy"

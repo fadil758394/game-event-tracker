@@ -9,6 +9,12 @@ export type EventCategory =
 
 export type EventSource = 'scraper' | 'manual';
 
+export interface EventSubtask {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
 export interface GameEvent {
   id: string;
   gameId: GameId;
@@ -20,6 +26,7 @@ export interface GameEvent {
   endTime: number;
   description?: string;
   personalNote?: string;
+  subtasks?: EventSubtask[];
   sourceUrl?: string;
   imageUrl?: string;
   source: EventSource;
@@ -168,3 +175,69 @@ export interface DailySyncResponse {
   nextAllowedSyncAt: number;
   games: Record<GameId, GameDailyAccountStatus>;
 }
+
+export interface RedeemCode {
+  id: string;
+  gameId: GameId;
+  code: string;
+  rewards: string;
+  /** UTC epoch milliseconds, or null if no known expiry */
+  expiresAt: number | null;
+  claimed: boolean;
+  claimedAt: number | null;
+  sourceUrl?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RedeemCodeFormValues {
+  gameId: GameId;
+  code: string;
+  rewards: string;
+  expiresAt: number | null;
+  sourceUrl?: string;
+}
+
+export interface GachaPlan {
+  id: string;
+  gameId: GameId;
+  targetName: string;
+  /** UTC epoch milliseconds (target banner end/release) */
+  targetDate: number;
+  currentCurrency: number;
+  currentPulls: number;
+  pityCount: number;
+  guaranteed: boolean;
+  targetPulls: number;
+  monthlyPass: boolean;
+  notes?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GachaPlanFormValues {
+  gameId: GameId;
+  targetName: string;
+  targetDate: number;
+  currentCurrency: number;
+  currentPulls: number;
+  pityCount: number;
+  guaranteed: boolean;
+  targetPulls: number;
+  monthlyPass: boolean;
+  notes?: string;
+}
+
+export interface EndgameProgress {
+  id: string;
+  gameId: GameId;
+  modeKey: string;
+  cycleKey: string;
+  stars: number;
+  maxStars: number;
+  cleared: boolean;
+  updatedAt: number;
+}
+
+export type DashboardTab = 'all' | 'overview' | 'timeline' | 'planner' | 'feed';
+

@@ -284,6 +284,105 @@ export async function runUrgentEventNotifications(
   });
 }
 
+export interface ScraperFailureItem {
+  gameId: GameId;
+  reason: string;
+}
+
+/**
+ * Mengirim peringatan otomatis ke Discord / Telegram jika salah satu scraper error
+ * atau mengembalikan 0 event agar cepat terdeteksi jika struktur wiki berubah.
+ */
+export async function sendScraperErrorNotifications(
+  failures: ScraperFailureItem[],
+  nowMs = Date.now()
+): Promise<void> {
+  if (failures.length === 0) return;
+
+  const discordWebhook = process.env.DISCORD_WEBHOOK_URL?.trim();
+  const telegramToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const telegramChatId = process.env.TELEGRAM_CHAT_ID?.trim();
+
+  if (!discordWebhook && !(telegramToken && telegramChatId)) {
+    return;
+  }
+
+  const tasks: Array<Promise<void>> = [];
+
+  if (discordWebhook) {
+    const description = failures
+      .map((f) => `• **${GAME_LABELS[f.gameId]}**: ${f.reason.slice(0, 220)}`)
+      .join('\n');
+
+    tasks.push(
+      fetch(discordWebhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'Game Event Scraper Monitor',
+          embeds: [
+            {
+              title: `⚠️ Auto-Scraper Alert (${failures.length} sumber bermasalah)`,
+              description,
+              color: 0xf43f5e,
+              footer: {
+                text: `Data lama di Firestore aman (tidak dihapus) • ${formatWib(nowMs)}`,
+              },
+              timestamp: new Date(nowMs).toISOString(),
+            },
+          ],
+        }),
+      }).then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Discord Alert HTTP ${res.status}`);
+        }
+        console.log('   ⚠️ Alert error scraper dikirim ke Discord.');
+      })
+    );
+  }
+
+  if (telegramToken && telegramChatId) {
+    const lines = [
+      `<b>⚠️ Auto-Scraper Alert (${failures.length} sumber bermasalah)</b>`,
+      `<i>${escapeHtml(formatWib(nowMs))}</i>`,
+      '',
+      ...failures.map(
+        (f) =>
+          `• <b>${escapeHtml(GAME_LABELS[f.gameId])}</b>: ${escapeHtml(f.reason.slice(0, 220))}`
+      ),
+      '',
+      '<i>Data lama di Firestore tetap aman (tidak dihapus).</i>',
+    ];
+
+    tasks.push(
+      fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: telegramChatId,
+          text: lines.join('\n').slice(0, 4000),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        }),
+      }).then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Telegram Alert HTTP ${res.status}`);
+        }
+        console.log('   ⚠️ Alert error scraper dikirim ke Telegram.');
+      })
+    );
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  settled.forEach((res) => {
+    if (res.status === 'rejected') {
+      console.warn(
+        `   ⚠️ Gagal mengirim alert error scraper: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`
+      );
+    }
+  });
+}
+
 // Jalankan langsung bila dipanggil via `npm run notify` / `tsx scripts/scraper/notifier.ts`
 const isDirectRun =
   typeof process !== 'undefined' &&

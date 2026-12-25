@@ -1,0 +1,308 @@
+'use client';
+
+import { ChangeEvent, useRef, useState } from 'react';
+import {
+  Download,
+  Eye,
+  EyeOff,
+  Keyboard,
+  Settings2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { EndgameProgressMap } from '@/hooks/useEndgameTracker';
+import { GAME_ORDER, GAMES } from '@/lib/games';
+import {
+  GachaPlan,
+  GameEvent,
+  GameId,
+  PinnedXPost,
+  RedeemCode,
+} from '@/types/event';
+
+export interface AppBackupPayload {
+  version: 1;
+  exportedAt: number;
+  events: GameEvent[];
+  redeemCodes: RedeemCode[];
+  gachaPlans: GachaPlan[];
+  endgameProgress: EndgameProgressMap;
+  pinnedXPosts: PinnedXPost[];
+  hiatusGames: GameId[];
+}
+
+interface SettingsBackupModalProps {
+  mode: 'firestore' | 'local';
+  hiatusGames: GameId[];
+  onToggleHiatusGame: (gameId: GameId) => void;
+  backupData: Omit<AppBackupPayload, 'version' | 'exportedAt'>;
+  onImportBackup: (payload: AppBackupPayload) => Promise<string>;
+  onClose: () => void;
+}
+
+const SHORTCUTS = [
+  { key: 'N', desc: 'Buka form Tambah Event baru' },
+  { key: '/', desc: 'Fokus ke kolom pencarian event' },
+  { key: '1 – 4', desc: 'Toggle filter game (Genshin, HSR, Endfield, Silver Palace)' },
+  { key: '?', desc: 'Buka modal Pengaturan & Backup ini' },
+  { key: 'Esc', desc: 'Tutup modal yang sedang terbuka' },
+];
+
+export function SettingsBackupModal({
+  mode,
+  hiatusGames,
+  onToggleHiatusGame,
+  backupData,
+  onImportBackup,
+  onClose,
+}: SettingsBackupModalProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importStatus, setImportStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  const handleExportJson = () => {
+    const payload: AppBackupPayload = {
+      version: 1,
+      exportedAt: Date.now(),
+      ...backupData,
+    };
+    const json = JSON.stringify(payload, null, 2);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const dateSlug = new Date().toISOString().slice(0, 10);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `game-event-tracker-backup-${dateSlug}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setImporting(true);
+    setImportStatus(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<AppBackupPayload>;
+      if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+        throw new Error('Format file backup tidak dikenali (harus versi 1).');
+      }
+      const message = await onImportBackup({
+        version: 1,
+        exportedAt: Number(parsed.exportedAt ?? Date.now()),
+        events: Array.isArray(parsed.events) ? parsed.events : [],
+        redeemCodes: Array.isArray(parsed.redeemCodes) ? parsed.redeemCodes : [],
+        gachaPlans: Array.isArray(parsed.gachaPlans) ? parsed.gachaPlans : [],
+        endgameProgress:
+          parsed.endgameProgress && typeof parsed.endgameProgress === 'object'
+            ? parsed.endgameProgress
+            : {},
+        pinnedXPosts: Array.isArray(parsed.pinnedXPosts)
+          ? parsed.pinnedXPosts
+          : [],
+        hiatusGames: Array.isArray(parsed.hiatusGames)
+          ? parsed.hiatusGames
+          : [],
+      });
+      setImportStatus({ ok: true, message });
+    } catch (err) {
+      setImportStatus({
+        ok: false,
+        message:
+          err instanceof Error ? err.message : 'Gagal membaca file backup JSON.',
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-800 bg-[#11151f] p-5 shadow-2xl sm:rounded-2xl sm:p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-sky-400">
+              <Settings2 className="h-4 w-4" />
+            </div>
+            <div>
+              <h3
+                id="settings-modal-title"
+                className="text-base font-bold text-slate-100"
+              >
+                Pengaturan, Hiatus &amp; Backup
+              </h3>
+              <p className="text-xs text-slate-400">
+                Atur game aktif, cadangkan data JSON, &amp; lihat keyboard shortcuts
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup pengaturan"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Section 1: Mode Hiatus / Sembunyikan Game */}
+        <div className="rounded-xl border border-slate-800/90 bg-[#0c1018] p-3.5">
+          <h4 className="text-xs font-bold text-slate-200">
+            Mode Hiatus / Sembunyikan Game
+          </h4>
+          <p className="mt-0.5 text-[11px] text-slate-400">
+            Sembunyikan game yang sedang vakum dari dashboard utama tanpa menghapus datanya.
+          </p>
+
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {GAME_ORDER.map((gameId) => {
+              const game = GAMES[gameId];
+              const isHiatus = hiatusGames.includes(gameId);
+              const isLastActive =
+                !isHiatus && hiatusGames.length >= GAME_ORDER.length - 1;
+
+              return (
+                <button
+                  key={gameId}
+                  type="button"
+                  disabled={isLastActive}
+                  onClick={() => onToggleHiatusGame(gameId)}
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    isHiatus
+                      ? 'border-slate-800 bg-slate-950/60 text-slate-500'
+                      : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-600'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      className={`h-2 w-2 rounded-full ${game.dotClass} ${
+                        isHiatus ? 'opacity-30' : ''
+                      }`}
+                    />
+                    <span className={isHiatus ? 'line-through' : ''}>
+                      {game.shortName}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px]">
+                    {isHiatus ? (
+                      <>
+                        <EyeOff className="h-3 w-3 text-slate-500" />
+                        Hiatus
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3 w-3 text-emerald-400" />
+                        Aktif
+                      </>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Section 2: Backup & Import JSON */}
+        <div className="mt-4 rounded-xl border border-slate-800/90 bg-[#0c1018] p-3.5">
+          <h4 className="text-xs font-bold text-slate-200">
+            Backup &amp; Restore Data (JSON)
+          </h4>
+          <p className="mt-0.5 text-[11px] text-slate-400">
+            Simpan cadangan event, catatan pribadi, sub-checklist, kode redeem, gacha planner, &amp; endgame progress.
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              id="btn-export-backup-json"
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-semibold text-sky-200 ring-1 ring-sky-400/35 transition hover:bg-sky-500/30"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export Backup (.json)
+            </button>
+
+            <button
+              id="btn-import-backup-json"
+              type="button"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {importing ? 'Mengimpor...' : 'Import Backup (.json)'}
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          </div>
+
+          <p className="mt-2 text-[10px] text-slate-500">
+            {mode === 'firestore'
+              ? 'Mode Cloud: Import akan menambahkan event manual, kode redeem, gacha planner, dan progres endgame dari file ke Firestore.'
+              : 'Mode Lokal: Import akan memulihkan seluruh data ke penyimpanan lokal browser.'}
+          </p>
+
+          {importStatus && (
+            <p
+              className={`mt-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                importStatus.ok
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+              }`}
+            >
+              {importStatus.message}
+            </p>
+          )}
+        </div>
+
+        {/* Section 3: Keyboard Shortcuts */}
+        <div className="mt-4 rounded-xl border border-slate-800/90 bg-[#0c1018] p-3.5">
+          <div className="mb-2 flex items-center gap-1.5">
+            <Keyboard className="h-3.5 w-3.5 text-slate-400" />
+            <h4 className="text-xs font-bold text-slate-200">
+              Keyboard Shortcuts (Desktop)
+            </h4>
+          </div>
+          <ul className="space-y-1.5 text-[11px]">
+            {SHORTCUTS.map((s) => (
+              <li
+                key={s.key}
+                className="flex items-center justify-between gap-2 text-slate-400"
+              >
+                <span>{s.desc}</span>
+                <kbd className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                  {s.key}
+                </kbd>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}

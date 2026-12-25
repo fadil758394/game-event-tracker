@@ -6,6 +6,14 @@ export interface GameConfig {
   shortName: string;
   xHandle: string;
   xProfileUrl: string;
+  /** URL base untuk klaim kode redeem (jika berakhir dengan = maka kode di-append otomatis) */
+  redeemUrlBase: string;
+  currencyName: string;
+  pullCost: number;
+  dailyIncome: number;
+  monthlyPassName: string;
+  monthlyPassDailyIncome: number;
+  endgameMonthlyIncome: number;
   accentHex: string;
   barBgClass: string;
   barHoverClass: string;
@@ -30,6 +38,13 @@ export const GAMES: Record<GameId, GameConfig> = {
     shortName: 'Genshin',
     xHandle: 'Genshin_7',
     xProfileUrl: 'https://x.com/Genshin_7',
+    redeemUrlBase: 'https://genshin.hoyoverse.com/en/gift?code=',
+    currencyName: 'Primogem',
+    pullCost: 160,
+    dailyIncome: 60,
+    monthlyPassName: 'Welkin Moon',
+    monthlyPassDailyIncome: 90,
+    endgameMonthlyIncome: 1600,
     accentHex: '#38bdf8',
     barBgClass: 'bg-sky-500/85 text-slate-950',
     barHoverClass: 'hover:bg-sky-400',
@@ -45,6 +60,13 @@ export const GAMES: Record<GameId, GameConfig> = {
     shortName: 'HSR',
     xHandle: 'houkaistarrail',
     xProfileUrl: 'https://x.com/houkaistarrail',
+    redeemUrlBase: 'https://hsr.hoyoverse.com/gift?code=',
+    currencyName: 'Stellar Jade',
+    pullCost: 160,
+    dailyIncome: 60,
+    monthlyPassName: 'Express Supply Pass',
+    monthlyPassDailyIncome: 90,
+    endgameMonthlyIncome: 2400,
     accentHex: '#a855f7',
     barBgClass: 'bg-purple-500/85 text-white',
     barHoverClass: 'hover:bg-purple-400',
@@ -60,6 +82,13 @@ export const GAMES: Record<GameId, GameConfig> = {
     shortName: 'Endfield',
     xHandle: 'AKEndfieldID',
     xProfileUrl: 'https://x.com/AKEndfieldID',
+    redeemUrlBase: 'https://endfield.gryphline.com/',
+    currencyName: 'Oroberyl',
+    pullCost: 500,
+    dailyIncome: 200,
+    monthlyPassName: 'Monthly Card',
+    monthlyPassDailyIncome: 200,
+    endgameMonthlyIncome: 3000,
     accentHex: '#f59e0b',
     barBgClass: 'bg-amber-400/90 text-slate-950',
     barHoverClass: 'hover:bg-amber-300',
@@ -75,6 +104,13 @@ export const GAMES: Record<GameId, GameConfig> = {
     shortName: 'Silver Palace',
     xHandle: 'SilverPalaceIDN',
     xProfileUrl: 'https://x.com/SilverPalaceIDN',
+    redeemUrlBase: 'https://silverpalacetracker.com/en/calendar',
+    currencyName: 'Silver Gem',
+    pullCost: 160,
+    dailyIncome: 60,
+    monthlyPassName: 'Monthly Pass',
+    monthlyPassDailyIncome: 90,
+    endgameMonthlyIncome: 1600,
     accentHex: '#f43f5e',
     barBgClass: 'bg-gradient-to-r from-rose-500/90 to-slate-300/85 text-slate-950',
     barHoverClass: 'hover:from-rose-400 hover:to-slate-200',
@@ -85,6 +121,14 @@ export const GAMES: Record<GameId, GameConfig> = {
     ringClass: 'focus:ring-rose-500/40',
   },
 };
+
+export function buildRedeemUrl(gameId: GameId, code: string): string {
+  const base = GAMES[gameId].redeemUrlBase;
+  if (base.endsWith('=')) {
+    return `${base}${encodeURIComponent(code.trim())}`;
+  }
+  return base;
+}
 
 export const CATEGORY_LABELS: Record<EventCategory, string> = {
   event: 'Event',

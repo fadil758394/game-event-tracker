@@ -192,10 +192,17 @@ export function DailyResetPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
-                  <span suppressHydrationWarning>
+                  <span
+                    className={
+                      live.isFull || isNearCap
+                        ? 'font-semibold text-amber-300'
+                        : undefined
+                    }
+                    suppressHydrationWarning
+                  >
                     {live.isFull || !info.stamina.fullAtMs
-                      ? 'Sudah penuh!'
-                      : `Penuh ${formatWibTime(info.stamina.fullAtMs, now)}`}
+                      ? '⚠️ Sudah penuh (Overcap)!'
+                      : `Penuh ${formatWibTime(info.stamina.fullAtMs, now)} (${getCountdown(info.stamina.fullAtMs, now).label})`}
                   </span>
                   {info.stamina.reserve && info.stamina.reserve.current > 0 && (
                     <span className="font-mono text-purple-300">

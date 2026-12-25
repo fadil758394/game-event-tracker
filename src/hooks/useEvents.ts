@@ -15,9 +15,30 @@ import {
 } from 'firebase/firestore';
 import { OperationType, db, logFirestoreError } from '@/lib/firebase';
 import { createDummyEvents } from '@/lib/dummyData';
-import { EventFormValues, GameEvent } from '@/types/event';
+import { EventFormValues, EventSubtask, GameEvent } from '@/types/event';
 
 const LOCAL_STORAGE_KEY = 'game-event-tracker-events-v1';
+
+function parseSubtasks(raw: unknown): EventSubtask[] {
+  if (!Array.isArray(raw)) return [];
+  const result: EventSubtask[] = [];
+  for (const item of raw) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      typeof (item as EventSubtask).id === 'string' &&
+      typeof (item as EventSubtask).label === 'string'
+    ) {
+      result.push({
+        id: (item as EventSubtask).id.slice(0, 64),
+        label: (item as EventSubtask).label.slice(0, 120),
+        done: Boolean((item as EventSubtask).done),
+      });
+    }
+    if (result.length >= 20) break;
+  }
+  return result;
+}
 
 function toEpochMs(value: unknown, fallback = Date.now()): number {
   if (typeof value === 'number') return value;
@@ -47,9 +68,11 @@ export interface UseEventsResult {
   addEvent: (values: EventFormValues) => Promise<void>;
   updateEvent: (id: string, values: EventFormValues) => Promise<void>;
   savePersonalNote: (event: GameEvent, note: string) => Promise<void>;
+  saveSubtasks: (event: GameEvent, subtasks: EventSubtask[]) => Promise<void>;
   deleteEvent: (event: GameEvent) => Promise<void>;
   restoreEvent: (event: GameEvent) => Promise<void>;
   seedDummyData: () => Promise<void>;
+  replaceAllLocal: (items: GameEvent[]) => void;
 }
 
 export function useEvents(canSyncCloud: boolean): UseEventsResult {
@@ -78,6 +101,7 @@ export function useEvents(canSyncCloud: boolean): UseEventsResult {
               description: data.description ?? '',
               personalNote:
                 typeof data.personalNote === 'string' ? data.personalNote : '',
+              subtasks: parseSubtasks(data.subtasks),
               sourceUrl: data.sourceUrl ?? '',
               imageUrl: data.imageUrl ?? '',
               source: data.source === 'scraper' ? 'scraper' : 'manual',
@@ -335,6 +359,42 @@ export function useEvents(canSyncCloud: boolean): UseEventsResult {
     [allEvents, mode, persistLocal]
   );
 
+  const saveSubtasks = useCallback(
+    async (event: GameEvent, subtasks: EventSubtask[]) => {
+      const sanitized = subtasks
+        .slice(0, 20)
+        .map((st) => ({
+          id: st.id.slice(0, 64),
+          label: st.label.trim().slice(0, 120),
+          done: Boolean(st.done),
+        }))
+        .filter((st) => st.label.length > 0);
+      const now = Date.now();
+
+      if (mode === 'firestore' && db) {
+        try {
+          await updateDoc(doc(db, 'events', event.id), {
+            subtasks: sanitized,
+            updatedAt: Timestamp.fromMillis(now),
+          });
+        } catch (err) {
+          logFirestoreError(err, OperationType.UPDATE, `events/${event.id}`);
+          setError('Gagal menyimpan sub-checklist ke Firestore.');
+        }
+        return;
+      }
+
+      persistLocal(
+        allEvents.map((item) =>
+          item.id === event.id
+            ? { ...item, subtasks: sanitized, updatedAt: now }
+            : item
+        )
+      );
+    },
+    [allEvents, mode, persistLocal]
+  );
+
   const deleteEvent = useCallback(
     async (event: GameEvent) => {
       const now = Date.now();
@@ -451,8 +511,10 @@ export function useEvents(canSyncCloud: boolean): UseEventsResult {
     addEvent,
     updateEvent,
     savePersonalNote,
+    saveSubtasks,
     deleteEvent,
     restoreEvent,
     seedDummyData,
+    replaceAllLocal: persistLocal,
   };
 }

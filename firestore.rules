@@ -20,11 +20,11 @@ rules_version = '2';
 //   - create: owner only; must be a valid manual event (`source == 'manual'`,
 //     `lastScrapedAt == null`, `eventId` 1..128 chars)
 //   - update: owner only; either a scoped user-interaction patch
-//     (`completed`, `completedAt`, `isHidden`, `personalNote`, `updatedAt`)
+//     (`completed`, `completedAt`, `isHidden`, `personalNote`, `subtasks`, `updatedAt`)
 //     or a full validated event update preserving immutable `source`,
 //     `createdAt`, and `lastScrapedAt`
 //   - delete: owner only, restricted to `source == 'manual'` documents
-// Fields (14 required, 2 optional; no extraneous fields allowed on full writes):
+// Fields (14 required, 3 optional; no extraneous fields allowed on full writes):
 //   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
 //   - title: string (required, 1..200 chars)
 //   - category: string (required, enum: 'event' | 'banner' | 'endgame' | 'maintenance' | 'other')
@@ -32,6 +32,7 @@ rules_version = '2';
 //   - endTime: timestamp (required, UTC, must be >= startTime)
 //   - description: string (required, 0..2000 chars)
 //   - personalNote: string (optional, 0..1000 chars) - personal reminder/notes
+//   - subtasks: list (optional, <= 20 items) - per-event sub-checklist items
 //   - sourceUrl: string (required, 0..500 chars, empty or http(s):// URL)
 //   - imageUrl: string (optional, 0..1000 chars, empty or http(s):// URL)
 //   - source: string (required, enum: 'manual' | 'scraper', 'manual' only on client create, immutable on update)
@@ -80,6 +81,61 @@ rules_version = '2';
 //   - tag: string (required, enum: 'redeem_code' | 'livestream' | 'announcement' | 'guide' | 'other')
 //   - note: string (required, <= 500 chars)
 //   - createdAt: timestamp (required, UTC)
+//   - updatedAt: timestamp (required, UTC)
+//
+// Collection: redeem_codes
+// Document ID: auto-generated Firestore ID (1..128 chars)
+// Access:
+//   - read: owner only
+//   - create: owner only; `codeId` 1..128 chars, strict 9-field schema,
+//     `claimed == false` and `claimedAt == null`
+//   - update: owner only; scoped patch allowing only `claimed`, `claimedAt`,
+//     and `updatedAt` with consistent claimed state
+//   - delete: owner only
+// Fields (9 required; no extraneous fields allowed):
+//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
+//   - code: string (required, 1..64 chars)
+//   - rewards: string (required, 0..200 chars)
+//   - expiresAt: timestamp | null (required, UTC)
+//   - claimed: bool (required, false on create)
+//   - claimedAt: timestamp | null (required, null when claimed == false, timestamp when true)
+//   - sourceUrl: string (required, 0..500 chars, empty or http(s):// URL)
+//   - createdAt: timestamp (required, UTC, immutable on update)
+//   - updatedAt: timestamp (required, UTC)
+//
+// Collection: gacha_plans
+// Document ID: auto-generated Firestore ID (1..128 chars)
+// Access:
+//   - read: owner only
+//   - create: owner only; `planId` 1..128 chars, strict 12-field schema
+//   - update: owner only; full validated update preserving immutable `createdAt`
+//   - delete: owner only
+// Fields (12 required; no extraneous fields allowed):
+//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
+//   - targetName: string (required, 1..120 chars)
+//   - targetDate: timestamp (required, UTC)
+//   - currentCurrency: int (required, 0..10000000)
+//   - currentPulls: int (required, 0..100000)
+//   - pityCount: int (required, 0..200)
+//   - guaranteed: bool (required)
+//   - targetPulls: int (required, 1..2000)
+//   - monthlyPass: bool (required)
+//   - notes: string (required, 0..500 chars)
+//   - createdAt: timestamp (required, UTC, immutable on update)
+//   - updatedAt: timestamp (required, UTC)
+//
+// Collection: endgame_progress
+// Document ID: fixed allowlist of 7 mode keys:
+//   'genshin_abyss' | 'genshin_theater' | 'hsr_moc' | 'hsr_pf' | 'hsr_as'
+//   'endfield_ops' | 'silver_palace_trial'
+// Access: Owner read/create/update for allowlisted mode keys only; delete denied.
+// Fields (7 required; no extraneous fields allowed):
+//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
+//   - modeKey: string (required, must equal document ID in the 7-mode allowlist)
+//   - cycleKey: string (required, 1..32 chars)
+//   - stars: int (required, 0..maxStars)
+//   - maxStars: int (required, 1..100)
+//   - cleared: bool (required)
 //   - updatedAt: timestamp (required, UTC)
 //
 // ===============================================================
@@ -148,8 +204,25 @@ service cloud.firestore {
         tag in ['redeem_code', 'livestream', 'announcement', 'guide', 'other'];
     }
 
+    function isValidEndgameModeKey(modeKey) {
+      return modeKey is string &&
+        modeKey in [
+          'genshin_abyss',
+          'genshin_theater',
+          'hsr_moc',
+          'hsr_pf',
+          'hsr_as',
+          'endfield_ops',
+          'silver_palace_trial'
+        ];
+    }
+
     function isValidNullableTimestamp(value) {
       return value == null || value is timestamp;
+    }
+
+    function isValidSubtasksList(subtasks) {
+      return subtasks is list && subtasks.size() <= 20;
     }
 
     function isValidCompletionState(data) {
@@ -158,6 +231,15 @@ service cloud.firestore {
         data.completed is bool && (
           (data.completed == false && data.completedAt == null) ||
           (data.completed == true && data.completedAt is timestamp)
+        );
+    }
+
+    function isValidClaimedState(data) {
+      return 'claimed' in data &&
+        'claimedAt' in data &&
+        data.claimed is bool && (
+          (data.claimed == false && data.claimedAt == null) ||
+          (data.claimed == true && data.claimedAt is timestamp)
         );
     }
 
@@ -191,6 +273,7 @@ service cloud.firestore {
         'endTime',
         'description',
         'personalNote',
+        'subtasks',
         'sourceUrl',
         'imageUrl',
         'source',
@@ -218,6 +301,7 @@ service cloud.firestore {
           data.personalNote is string &&
           data.personalNote.size() <= 1000
         )) &&
+        (!('subtasks' in data) || isValidSubtasksList(data.subtasks)) &&
         data.sourceUrl is string &&
         data.sourceUrl.size() <= 500 &&
         (data.sourceUrl == '' || isValidUrl(data.sourceUrl)) &&
@@ -235,8 +319,9 @@ service cloud.firestore {
     }
 
     // Scoped patch validator for user interactions (toggleComplete,
-    // savePersonalNote, soft-delete, restore) so legacy or Admin-SDK-scraped
-    // documents never fail with PERMISSION_DENIED when patching these fields.
+    // savePersonalNote, saveSubtasks, soft-delete, restore) so legacy or
+    // Admin-SDK-scraped documents never fail with PERMISSION_DENIED when
+    // patching these fields.
     function isValidUserInteractionPatch() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return affected.hasOnly([
@@ -244,6 +329,7 @@ service cloud.firestore {
           'completedAt',
           'isHidden',
           'personalNote',
+          'subtasks',
           'updatedAt'
         ]) &&
         (!affected.hasAny(['completed', 'completedAt']) ||
@@ -256,6 +342,10 @@ service cloud.firestore {
           'personalNote' in request.resource.data &&
           request.resource.data.personalNote is string &&
           request.resource.data.personalNote.size() <= 1000
+        )) &&
+        (!affected.hasAny(['subtasks']) || (
+          'subtasks' in request.resource.data &&
+          isValidSubtasksList(request.resource.data.subtasks)
         )) &&
         'updatedAt' in request.resource.data &&
         request.resource.data.updatedAt is timestamp;
@@ -314,14 +404,125 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidRedeemCode(data) {
+      let requiredFields = [
+        'gameId',
+        'code',
+        'rewards',
+        'expiresAt',
+        'claimed',
+        'claimedAt',
+        'sourceUrl',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidGameId(data.gameId) &&
+        data.code is string &&
+        data.code.size() > 0 &&
+        data.code.size() <= 64 &&
+        data.rewards is string &&
+        data.rewards.size() <= 200 &&
+        isValidNullableTimestamp(data.expiresAt) &&
+        isValidClaimedState(data) &&
+        data.sourceUrl is string &&
+        data.sourceUrl.size() <= 500 &&
+        (data.sourceUrl == '' || isValidUrl(data.sourceUrl)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRedeemCodePatch() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return affected.hasOnly(['claimed', 'claimedAt', 'updatedAt']) &&
+        isValidClaimedState(request.resource.data) &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
+    function isValidGachaPlan(data) {
+      let requiredFields = [
+        'gameId',
+        'targetName',
+        'targetDate',
+        'currentCurrency',
+        'currentPulls',
+        'pityCount',
+        'guaranteed',
+        'targetPulls',
+        'monthlyPass',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidGameId(data.gameId) &&
+        data.targetName is string &&
+        data.targetName.size() > 0 &&
+        data.targetName.size() <= 120 &&
+        data.targetDate is timestamp &&
+        data.currentCurrency is int &&
+        data.currentCurrency >= 0 &&
+        data.currentCurrency <= 10000000 &&
+        data.currentPulls is int &&
+        data.currentPulls >= 0 &&
+        data.currentPulls <= 100000 &&
+        data.pityCount is int &&
+        data.pityCount >= 0 &&
+        data.pityCount <= 200 &&
+        data.guaranteed is bool &&
+        data.targetPulls is int &&
+        data.targetPulls >= 1 &&
+        data.targetPulls <= 2000 &&
+        data.monthlyPass is bool &&
+        data.notes is string &&
+        data.notes.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEndgameProgress(modeKey, data) {
+      let requiredFields = [
+        'gameId',
+        'modeKey',
+        'cycleKey',
+        'stars',
+        'maxStars',
+        'cleared',
+        'updatedAt'
+      ];
+
+      return isValidEndgameModeKey(modeKey) &&
+        hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidGameId(data.gameId) &&
+        data.modeKey is string &&
+        data.modeKey == modeKey &&
+        data.cycleKey is string &&
+        data.cycleKey.size() > 0 &&
+        data.cycleKey.size() <= 32 &&
+        data.maxStars is int &&
+        data.maxStars >= 1 &&
+        data.maxStars <= 100 &&
+        data.stars is int &&
+        data.stars >= 0 &&
+        data.stars <= data.maxStars &&
+        data.cleared is bool &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
     // Events collection: single-owner access via verified Google Sign-In.
     // Supports: onSnapshot(orderBy('endTime', 'asc')), addEvent, updateEvent,
-    // savePersonalNote, toggleComplete, soft-delete/restore for scraper events,
-    // hard-delete for manual events, and seedDummyData.
+    // savePersonalNote, saveSubtasks, toggleComplete, soft-delete/restore for
+    // scraper events, hard-delete for manual events, and seedDummyData.
     match /events/{eventId} {
       allow read: if isOwner();
 
@@ -374,6 +575,56 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isOwner();
+    }
+
+    // Redeem codes collection: single-owner CRUD.
+    // Supports: onSnapshot(orderBy('createdAt', 'desc')), addCode,
+    // toggleClaimed, and deleteCode.
+    match /redeem_codes/{codeId} {
+      allow read: if isOwner();
+
+      allow create: if isOwner() &&
+        codeId.size() > 0 &&
+        codeId.size() <= 128 &&
+        isValidRedeemCode(request.resource.data) &&
+        request.resource.data.claimed == false &&
+        request.resource.data.claimedAt == null;
+
+      allow update: if isOwner() &&
+        isValidRedeemCode(request.resource.data) &&
+        isValidRedeemCodePatch();
+
+      allow delete: if isOwner();
+    }
+
+    // Gacha plans collection: single-owner CRUD.
+    // Supports: onSnapshot(orderBy('targetDate', 'asc')), addPlan,
+    // updatePlan, and deletePlan.
+    match /gacha_plans/{planId} {
+      allow read: if isOwner();
+
+      allow create: if isOwner() &&
+        planId.size() > 0 &&
+        planId.size() <= 128 &&
+        isValidGachaPlan(request.resource.data);
+
+      allow update: if isOwner() &&
+        isValidGachaPlan(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if isOwner();
+    }
+
+    // Endgame progress collection: single-owner read/create/update.
+    // Restricted to the fixed allowlist of 7 mode keys; delete denied.
+    // Supports: onSnapshot(collection(db, 'endgame_progress')) and updateProgress.
+    match /endgame_progress/{modeKey} {
+      allow read: if isOwner();
+
+      allow create, update: if isOwner() &&
+        isValidEndgameProgress(modeKey, request.resource.data);
+
+      allow delete: if false;
     }
 
     // Default deny for all other collections and subcollections

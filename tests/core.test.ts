@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildGoogleCalendarUrl,
+  buildMultipleEventsIcsContent,
+} from '../src/lib/calendar';
+import { ENDGAME_MODES, getEndgameCycleInfo } from '../src/lib/endgame';
+import { calculateGachaProjection } from '../src/lib/gacha';
+import { buildRedeemUrl } from '../src/lib/games';
+import {
+  getDailyResetWindow,
+  getWeeklyResetWindow,
+} from '../src/lib/resets';
+import {
+  DAY_MS,
+  WIB_OFFSET_MS,
+  fromWibDateTimeInput,
+  getCountdown,
+  getWibDayStartMs,
+  toWibDateTimeInput,
+} from '../src/lib/time';
+import { GachaPlan, GameEvent } from '../src/types/event';
+
+test('time.ts: WIB datetime-local round-trip conversion', () => {
+  const input = '2026-08-15T19:30';
+  const utcMs = fromWibDateTimeInput(input);
+  assert.ok(Number.isFinite(utcMs));
+  // 19:30 WIB = 12:30 UTC
+  const d = new Date(utcMs);
+  assert.equal(d.getUTCFullYear(), 2026);
+  assert.equal(d.getUTCMonth(), 7); // August (0-indexed)
+  assert.equal(d.getUTCDate(), 15);
+  assert.equal(d.getUTCHours(), 12);
+  assert.equal(d.getUTCMinutes(), 30);
+
+  assert.equal(toWibDateTimeInput(utcMs), input);
+});
+
+test('time.ts: getWibDayStartMs returns midnight WIB (17:00 UTC previous day)', () => {
+  const sampleMs = fromWibDateTimeInput('2026-05-10T14:22');
+  const dayStart = getWibDayStartMs(sampleMs);
+  assert.equal(toWibDateTimeInput(dayStart), '2026-05-10T00:00');
+});
+
+test('time.ts: getCountdown urgency thresholds', () => {
+  const now = Date.UTC(2026, 4, 10, 10, 0, 0);
+  assert.equal(getCountdown(now - 1000, now).urgency, 'ended');
+  assert.equal(getCountdown(now + 2 * 3600_000, now).urgency, 'critical');
+  assert.equal(getCountdown(now + 48 * 3600_000, now).urgency, 'warning');
+  assert.equal(getCountdown(now + 5 * DAY_MS, now).urgency, 'normal');
+});
+
+test('resets.ts: daily reset boundary at 03:00 WIB', () => {
+  const beforeReset = fromWibDateTimeInput('2026-06-15T02:59');
+  const afterReset = fromWibDateTimeInput('2026-06-15T03:01');
+
+  const winBefore = getDailyResetWindow(beforeReset);
+  const winAfter = getDailyResetWindow(afterReset);
+
+  assert.equal(toWibDateTimeInput(winBefore.lastResetMs), '2026-06-14T03:00');
+  assert.equal(toWibDateTimeInput(winBefore.nextResetMs), '2026-06-15T03:00');
+  assert.equal(toWibDateTimeInput(winAfter.lastResetMs), '2026-06-15T03:00');
+  assert.equal(toWibDateTimeInput(winAfter.nextResetMs), '2026-06-16T03:00');
+});
+
+test('resets.ts: weekly reset boundary on Monday 03:00 WIB', () => {
+  // 2026-06-15 is Monday
+  const mondayBefore = fromWibDateTimeInput('2026-06-15T02:30');
+  const mondayAfter = fromWibDateTimeInput('2026-06-15T03:30');
+
+  const winBefore = getWeeklyResetWindow(mondayBefore);
+  const winAfter = getWeeklyResetWindow(mondayAfter);
+
+  assert.equal(toWibDateTimeInput(winBefore.nextResetMs), '2026-06-15T03:00');
+  assert.equal(toWibDateTimeInput(winAfter.lastResetMs), '2026-06-15T03:00');
+  assert.equal(winAfter.nextResetMs - winAfter.lastResetMs, 7 * DAY_MS);
+});
+
+test('endgame.ts: Spiral Abyss resets 16th and Imaginarium Theater resets 1st at 03:00 WIB', () => {
+  const abyss = ENDGAME_MODES.find((m) => m.modeKey === 'genshin_abyss')!;
+  const theater = ENDGAME_MODES.find((m) => m.modeKey === 'genshin_theater')!;
+
+  const midMonth = fromWibDateTimeInput('2026-06-20T12:00');
+  const abyssCycle = getEndgameCycleInfo(abyss, midMonth);
+  const theaterCycle = getEndgameCycleInfo(theater, midMonth);
+
+  assert.equal(abyssCycle.cycleKey, '2026-06-16');
+  assert.equal(toWibDateTimeInput(abyssCycle.endMs), '2026-07-16T03:00');
+  assert.equal(theaterCycle.cycleKey, '2026-06-01');
+  assert.equal(toWibDateTimeInput(theaterCycle.endMs), '2026-07-01T03:00');
+});
+
+test('gacha.ts: projection calculates pulls accurately with daily, pass, endgame, and events', () => {
+  const now = Date.UTC(2026, 5, 1, 0, 0, 0) - WIB_OFFSET_MS;
+  const plan: GachaPlan = {
+    id: 'p1',
+    gameId: 'genshin',
+    targetName: 'Target Banner',
+    targetDate: now + 30 * DAY_MS,
+    currentCurrency: 3200, // 20 pulls
+    currentPulls: 10,
+    pityCount: 30,
+    guaranteed: true,
+    targetPulls: 80,
+    monthlyPass: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const activeEvents: GameEvent[] = [
+    {
+      id: 'ev1',
+      gameId: 'genshin',
+      title: 'Flagship Event',
+      category: 'event',
+      startTime: now - DAY_MS,
+      endTime: now + 10 * DAY_MS,
+      source: 'scraper',
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const proj = calculateGachaProjection(plan, now, activeEvents);
+  assert.equal(proj.daysRemaining, 30);
+  assert.equal(proj.currentTotalPulls, 30);
+  // Daily: 30*60=1800, Pass: 30*90=2700, Endgame: 1600, Event: 420 => 6520 / 160 = 40 pulls
+  assert.equal(proj.projectedAdditionalPulls, 40);
+  assert.equal(proj.projectedTotalPulls, 70);
+  // Effective with 30 pity = 100 pulls >= 80 target
+  assert.equal(proj.effectivePityPulls, 100);
+  assert.equal(proj.pullsDelta, 20);
+  assert.equal(proj.progressPercent, 100);
+});
+
+test('games.ts & calendar.ts: redeem URL builder and bulk ICS export', () => {
+  assert.equal(
+    buildRedeemUrl('genshin', 'GENSHINGIFT'),
+    'https://genshin.hoyoverse.com/en/gift?code=GENSHINGIFT'
+  );
+  assert.equal(
+    buildRedeemUrl('hsr', 'STARRAILGIFT'),
+    'https://hsr.hoyoverse.com/gift?code=STARRAILGIFT'
+  );
+
+  const sampleEvent: GameEvent = {
+    id: 'test-1',
+    gameId: 'hsr',
+    title: 'Test Event',
+    category: 'event',
+    startTime: Date.UTC(2026, 6, 1, 4, 0, 0),
+    endTime: Date.UTC(2026, 6, 10, 4, 0, 0),
+    source: 'manual',
+    completed: false,
+    createdAt: Date.UTC(2026, 6, 1, 0, 0, 0),
+    updatedAt: Date.UTC(2026, 6, 1, 0, 0, 0),
+  };
+
+  assert.match(
+    buildGoogleCalendarUrl(sampleEvent),
+    /^https:\/\/calendar\.google\.com\/calendar\/render\?/
+  );
+  const ics = buildMultipleEventsIcsContent([sampleEvent]);
+  assert.match(ics, /BEGIN:VCALENDAR/);
+  assert.match(ics, /SUMMARY:\[HSR\] Test Event/);
+  assert.match(ics, /END:VCALENDAR/);
+});

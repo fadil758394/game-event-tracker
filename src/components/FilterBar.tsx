@@ -21,6 +21,7 @@ const CATEGORY_ORDER: EventCategory[] = [
 ];
 
 interface FilterBarProps {
+  availableGames?: GameId[];
   selectedGames: GameId[];
   onToggleGame: (gameId: GameId) => void;
   onSelectAllGames: () => void;
@@ -39,6 +40,7 @@ interface FilterBarProps {
 }
 
 export function FilterBar({
+  availableGames = GAME_ORDER,
   selectedGames,
   onToggleGame,
   onSelectAllGames,
@@ -55,7 +57,7 @@ export function FilterBar({
   hiddenCount,
   onOpenHiddenEvents,
 }: FilterBarProps) {
-  const allGamesSelected = selectedGames.length === GAME_ORDER.length;
+  const allGamesSelected = selectedGames.length === availableGames.length;
   const allCategoriesSelected =
     selectedCategories.length === CATEGORY_ORDER.length;
 
@@ -85,7 +87,7 @@ export function FilterBar({
             Semua
           </button>
 
-          {GAME_ORDER.map((gameId) => {
+          {availableGames.map((gameId) => {
             const game = GAMES[gameId];
             const active = selectedGames.includes(gameId);
             return (

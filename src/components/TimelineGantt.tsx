@@ -2,15 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarDays,
   CalendarRange,
   Check,
   Crosshair,
+  Download,
   GanttChart,
   List,
   StickyNote,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { downloadAllEventsIcs } from '@/lib/calendar';
 import { CATEGORY_LABELS, GAME_ORDER, GAMES } from '@/lib/games';
 import {
   DAY_MS,
@@ -22,6 +25,7 @@ import {
 } from '@/lib/time';
 import { GameEvent, GameId } from '@/types/event';
 import { EventBannerImage } from './EventBannerImage';
+import { MonthlyCalendarView } from './MonthlyCalendarView';
 
 interface TimelineGanttProps {
   events: GameEvent[];
@@ -72,7 +76,7 @@ export function TimelineGantt({
 }: TimelineGanttProps) {
   const [futureDays, setFutureDays] = useState<7 | 14 | 21 | 30>(21);
   const [zoomIndex, setZoomIndex] = useState<0 | 1 | 2>(1);
-  const [viewMode, setViewMode] = useState<'gantt' | 'list'>('gantt');
+  const [viewMode, setViewMode] = useState<'gantt' | 'list' | 'calendar'>('gantt');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const dayWidthPx = ZOOM_WIDTHS[zoomIndex];
@@ -177,7 +181,37 @@ export function TimelineGantt({
               <List className="h-3.5 w-3.5" />
               Daftar
             </button>
+            <button
+              id="view-mode-calendar"
+              type="button"
+              onClick={() => setViewMode('calendar')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                viewMode === 'calendar'
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              Kalender
+            </button>
           </div>
+
+          {events.length > 0 && (
+            <button
+              id="btn-export-all-ics"
+              type="button"
+              onClick={() =>
+                downloadAllEventsIcs(
+                  events.filter((e) => !e.completed && e.endTime > now)
+                )
+              }
+              title="Unduh semua event aktif yang tampil ke file kalender (.ics)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Export .ics</span>
+            </button>
+          )}
 
           {viewMode === 'gantt' && (
             <>
@@ -479,6 +513,12 @@ export function TimelineGantt({
               </div>
             </div>
           </div>
+        ) : viewMode === 'calendar' ? (
+          <MonthlyCalendarView
+            events={events}
+            now={now}
+            onSelectEvent={onSelectEvent}
+          />
         ) : (
           /* Compact List View (Sangat enak di HP) */
           <div className="space-y-2.5">

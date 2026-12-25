@@ -1,11 +1,13 @@
 'use client';
 
+import { useState } from 'react';
 import {
   Activity,
   AlertCircle,
   CheckCircle2,
   Clock,
   HelpCircle,
+  Play,
   X,
 } from 'lucide-react';
 import { GAME_ORDER, GAMES } from '@/lib/games';
@@ -15,14 +17,42 @@ import { GameId, ScraperStatus } from '@/types/event';
 interface ScraperStatusModalProps {
   statuses: Record<GameId, ScraperStatus | null>;
   mode: 'firestore' | 'local';
+  canTrigger?: boolean;
+  onTriggerScraper?: () => Promise<{ ok: boolean; message: string }>;
   onClose: () => void;
 }
 
 export function ScraperStatusModal({
   statuses,
   mode,
+  canTrigger = false,
+  onTriggerScraper,
   onClose,
 }: ScraperStatusModalProps) {
+  const [triggering, setTriggering] = useState(false);
+  const [triggerResult, setTriggerResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const handleTrigger = async () => {
+    if (!onTriggerScraper || triggering) return;
+    setTriggering(true);
+    setTriggerResult(null);
+    try {
+      const res = await onTriggerScraper();
+      setTriggerResult(res);
+    } catch (err) {
+      setTriggerResult({
+        ok: false,
+        message:
+          err instanceof Error ? err.message : 'Gagal memicu auto-scraper.',
+      });
+    } finally {
+      setTriggering(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
@@ -62,6 +92,37 @@ export function ScraperStatusModal({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {canTrigger && onTriggerScraper && (
+          <div className="mb-4 space-y-2 rounded-xl border border-slate-800 bg-[#0c1018] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-400">
+                Ada event/banner mendadak? Picu GitHub Actions scraper sekarang.
+              </p>
+              <button
+                id="btn-trigger-scraper-now"
+                type="button"
+                disabled={triggering}
+                onClick={handleTrigger}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5" />
+                <span>{triggering ? 'Memicu...' : 'Jalankan Scraper'}</span>
+              </button>
+            </div>
+            {triggerResult && (
+              <p
+                className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                  triggerResult.ok
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                }`}
+              >
+                {triggerResult.message}
+              </p>
+            )}
+          </div>
+        )}
 
         {mode === 'local' ? (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-200">
