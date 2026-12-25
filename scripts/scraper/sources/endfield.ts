@@ -1,117 +1,166 @@
 import * as cheerio from 'cheerio';
 import {
+  EventCategory,
   ScrapedEvent,
-  buildEventId,
   fetchWithTimeout,
   inferCategory,
-  parseAsiaDate,
+  slugify,
 } from '../types';
 
-const GAME8_ENDFIELD_URL =
-  'https://game8.co/games/Arknights-Endfield/archives/535443';
+const ARKPEDIA_ENDFIELD_URL = 'https://www.arkpedia.net/endfield/calendar';
+const RECENT_CUTOFF_MS = 7 * 24 * 60 * 60 * 1000;
 
-const DATE_RANGE_REGEX =
-  /([A-Za-z]{3,9}\s+\d{1,2}(?:,\s*\d{4})?|\d{4}[/-]\d{1,2}[/-]\d{1,2})\s*(?:~|–|—|-|to)\s*([A-Za-z]{3,9}\s+\d{1,2}(?:,\s*\d{4})?|\d{4}[/-]\d{1,2}[/-]\d{1,2})/i;
+interface ServerTimestamp {
+  asia?: string | null;
+  americas?: string | null;
+}
 
-function ensureYear(dateStr: string, fallbackYear: number): string {
-  if (/\d{4}/.test(dateStr)) return dateStr;
-  return `${dateStr}, ${fallbackYear}`;
+interface ArkpediaEntry {
+  id?: string;
+  group?: string;
+  kind?: string;
+  name?: string;
+  part?: string;
+  start?: ServerTimestamp | string | null;
+  end?: ServerTimestamp | string | null;
+  operators?: Array<{ name?: string }>;
+  weapons?: Array<{ name?: string }>;
+  notice?: string;
+}
+
+interface ArkpediaVersion {
+  version?: string;
+  title?: string;
+  start?: string | null;
+  end?: string | null;
+  notice?: string;
+  entries?: ArkpediaEntry[];
+}
+
+interface ArkpediaNextData {
+  props?: {
+    pageProps?: {
+      calendar?: {
+        versions?: ArkpediaVersion[];
+      };
+    };
+  };
+}
+
+function parseServerTs(
+  value: ServerTimestamp | string | null | undefined
+): number | null {
+  if (!value) return null;
+  const iso =
+    typeof value === 'string'
+      ? value
+      : value.asia ?? value.americas ?? null;
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function mapGroupToCategory(
+  group: string,
+  kind: string,
+  name: string
+): EventCategory {
+  const g = group.toLowerCase();
+  if (g === 'headhunting' || g === 'issue') return 'banner';
+  if (/contingency contract|umbral monument|echoes of war|challenge/i.test(`${kind} ${name}`)) {
+    return 'endgame';
+  }
+  if (g === 'event') return 'event';
+  return inferCategory(kind, name);
 }
 
 export async function scrapeEndfield(): Promise<ScrapedEvent[]> {
-  const res = await fetchWithTimeout(GAME8_ENDFIELD_URL, {
+  const res = await fetchWithTimeout(ARKPEDIA_ENDFIELD_URL, {
     headers: {
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
     },
   });
 
-  // Tangani blokir WAF (HTTP 202 x-amzn-waf-action) secara elegan tanpa bypass
-  const wafAction = res.headers.get('x-amzn-waf-action');
-  if (res.status === 202 || wafAction) {
-    throw new Error(
-      `Game8 mengembalikan WAF challenge (HTTP ${res.status}). Data lama Endfield di Firestore tetap dipertahankan.`
-    );
-  }
-
   if (!res.ok) {
-    throw new Error(`Game8 HTTP ${res.status}`);
+    throw new Error(`Arkpedia Endfield HTTP ${res.status}`);
   }
 
   const html = await res.text();
-  if (!html || html.length < 500) {
-    throw new Error('HTML dari Game8 kosong atau terlalu pendek.');
+  const $ = cheerio.load(html);
+  const nextDataRaw = $('#__NEXT_DATA__').html();
+
+  if (!nextDataRaw) {
+    throw new Error('Tag #__NEXT_DATA__ tidak ditemukan di Arkpedia Endfield.');
   }
 
-  const $ = cheerio.load(html);
+  const parsed = JSON.parse(nextDataRaw) as ArkpediaNextData;
+  const versions = parsed.props?.pageProps?.calendar?.versions ?? [];
+
+  if (versions.length === 0) {
+    throw new Error('Data calendar.versions kosong di Arkpedia Endfield.');
+  }
+
+  const now = Date.now();
+  const cutoff = now - RECENT_CUTOFF_MS;
   const events: ScrapedEvent[] = [];
   const seenIds = new Set<string>();
-  const currentYear = new Date().getUTCFullYear();
 
-  $('table').each((_, tableEl) => {
-    $(tableEl)
-      .find('tr')
-      .each((rowIdx, trEl) => {
-        if (rowIdx === 0) return;
+  for (const ver of versions) {
+    const versionEnd = parseServerTs(ver.end);
 
-        const cells = $(trEl).find('td');
-        if (cells.length < 2) return;
+    for (const entry of ver.entries ?? []) {
+      const baseName = (entry.name ?? '').trim();
+      if (!baseName) continue;
 
-        const cellTexts = cells
-          .map((__, td) => $(td).text().replace(/\s+/g, ' ').trim())
-          .get();
+      const title = entry.part ? `${baseName} — ${entry.part}` : baseName;
+      const startTime = parseServerTs(entry.start);
+      const endTime = parseServerTs(entry.end) ?? versionEnd;
 
-        // Cari sel yang memuat rentang tanggal
-        const dateCellIdx = cellTexts.findIndex((t) => DATE_RANGE_REGEX.test(t));
-        if (dateCellIdx === -1) return;
+      if (!startTime || !endTime || endTime <= startTime) continue;
+      // Abaikan event versi lama yang sudah berakhir > 7 hari lalu
+      if (endTime < cutoff) continue;
 
-        const match = cellTexts[dateCellIdx].match(DATE_RANGE_REGEX);
-        if (!match) return;
+      const rawId = entry.id ? slugify(entry.id) : slugify(title);
+      const id = `endfield_${rawId}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
 
-        const rawStart = ensureYear(match[1], currentYear);
-        const rawEnd = ensureYear(match[2], currentYear);
+      const descParts: string[] = [];
+      if (entry.kind) descParts.push(entry.kind);
+      const featuredOps = (entry.operators ?? [])
+        .map((o) => o.name)
+        .filter(Boolean);
+      const featuredWeapons = (entry.weapons ?? [])
+        .map((w) => w.name)
+        .filter(Boolean);
+      if (featuredOps.length > 0) {
+        descParts.push(`Operator: ${featuredOps.join(', ')}`);
+      }
+      if (featuredWeapons.length > 0) {
+        descParts.push(`Weapon: ${featuredWeapons.join(', ')}`);
+      }
 
-        const startTime = parseAsiaDate(rawStart, 'start');
-        let endTime = parseAsiaDate(rawEnd, 'end');
-        if (!startTime || !endTime) return;
-
-        // Jika melewati pergantian tahun (misal Des -> Jan tanpa tahun eksplisit)
-        if (endTime <= startTime && !/\d{4}/.test(match[2])) {
-          endTime = parseAsiaDate(ensureYear(match[2], currentYear + 1), 'end');
-        }
-        if (!endTime || endTime <= startTime) return;
-
-        const titleCellIdx = dateCellIdx === 0 ? 1 : 0;
-        const rawTitle = cellTexts[titleCellIdx];
-        if (!rawTitle || rawTitle.length < 2) return;
-
-        const link = $(cells[titleCellIdx]).find('a').first().attr('href');
-        const sourceUrl = link
-          ? link.startsWith('http')
-            ? link
-            : `https://game8.co${link}`
-          : GAME8_ENDFIELD_URL;
-
-        const id = buildEventId('endfield', rawTitle, startTime);
-        if (seenIds.has(id)) return;
-        seenIds.add(id);
-
-        events.push({
-          id,
-          gameId: 'endfield',
-          title: rawTitle,
-          category: inferCategory('', rawTitle),
-          startTime,
-          endTime,
-          description: cellTexts.length > 2 ? cellTexts[2] : undefined,
-          sourceUrl,
-        });
+      events.push({
+        id,
+        gameId: 'endfield',
+        title,
+        category: mapGroupToCategory(
+          entry.group ?? '',
+          entry.kind ?? '',
+          title
+        ),
+        startTime,
+        endTime,
+        description: descParts.join(' · ') || undefined,
+        sourceUrl:
+          entry.notice?.trim() || ver.notice?.trim() || ARKPEDIA_ENDFIELD_URL,
       });
-  });
+    }
+  }
 
   if (events.length === 0) {
     throw new Error(
-      'Tidak ditemukan tabel event valid di halaman Game8 Arknights: Endfield.'
+      'Tidak ditemukan event aktif/mendatang di Arkpedia Endfield.'
     );
   }
 

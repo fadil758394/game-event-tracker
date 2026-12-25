@@ -99,7 +99,7 @@ src/
 
 - **Genshin Impact:** Fandom MediaWiki API (`https://genshin-impact.fandom.com/wiki/Genshin_Impact_Wiki`)
 - **Honkai: Star Rail:** Fandom MediaWiki API (`https://honkai-star-rail.fandom.com/wiki/Honkai:_Star_Rail_Wiki`)
-- **Arknights: Endfield:** Scrape tabel HTML dengan Cheerio (`https://game8.co/games/Arknights-Endfield/archives/535443`)
+- **Arknights: Endfield:** JSON `#__NEXT_DATA__` dari Arkpedia Endfield (`https://www.arkpedia.net/endfield/calendar`, server Asia UTC)
 - **Silver Palace:** Cek endpoint JSON/API atau fallback scraping (`https://silverpalacetracker.com/en/calendar`)
 
 ---
