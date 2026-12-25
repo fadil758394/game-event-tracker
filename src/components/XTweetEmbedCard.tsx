@@ -27,6 +27,26 @@ const TAG_BADGE_CLASSES: Record<XPostTag, string> = {
 
 type TweetEmbedStatus = 'loading' | 'ready' | 'fallback';
 
+const TWEET_RENDER_TIMEOUT_MS = 7000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error('Tweet embed timeout'));
+    }, ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export function XTweetEmbedCard({ post, onDelete }: XTweetEmbedCardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [embedStatus, setEmbedStatus] = useState<TweetEmbedStatus>('loading');
@@ -44,18 +64,21 @@ export function XTweetEmbedCard({ post, onDelete }: XTweetEmbedCardProps) {
 
     const mountTweet = async () => {
       try {
-        const widgets = await loadTwitterWidgetsScript(8000);
+        const widgets = await loadTwitterWidgetsScript(6000);
         if (cancelled || !containerRef.current) return;
 
-        const el = await widgets.createTweet(post.tweetId, containerRef.current, {
-          theme: 'dark',
-          dnt: true,
-          conversation: 'none',
-          align: 'center',
-        });
+        const el = await withTimeout(
+          widgets.createTweet(post.tweetId, containerRef.current, {
+            theme: 'dark',
+            dnt: true,
+            conversation: 'none',
+            align: 'center',
+          }),
+          TWEET_RENDER_TIMEOUT_MS
+        );
 
         if (cancelled) return;
-        if (el) {
+        if (el && containerRef.current && containerRef.current.childElementCount > 0) {
           setEmbedStatus('ready');
         } else {
           setEmbedStatus('fallback');
@@ -171,14 +194,7 @@ export function XTweetEmbedCard({ post, onDelete }: XTweetEmbedCardProps) {
       )}
 
       <div className="flex-1 p-3">
-        {embedStatus === 'loading' && (
-          <div className="space-y-2.5 py-2">
-            <div className="h-3.5 w-32 animate-pulse rounded bg-slate-800/80" />
-            <div className="h-28 animate-pulse rounded-lg bg-slate-800/50" />
-          </div>
-        )}
-
-        {embedStatus === 'fallback' && (
+        {embedStatus === 'fallback' ? (
           <div className="flex flex-col items-start justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs">
             <p className="text-slate-400">
               Preview embed X tidak tersedia di browser ini. Klik tombol di bawah
@@ -194,12 +210,23 @@ export function XTweetEmbedCard({ post, onDelete }: XTweetEmbedCardProps) {
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </div>
-        )}
+        ) : (
+          <div className="relative min-h-[140px]">
+            <div
+              ref={containerRef}
+              className={`transition-opacity duration-200 ${
+                embedStatus === 'ready' ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
 
-        <div
-          ref={containerRef}
-          className={embedStatus === 'ready' ? 'min-h-[120px]' : 'hidden'}
-        />
+            {embedStatus === 'loading' && (
+              <div className="absolute inset-0 z-10 space-y-2.5 bg-[#0b0e15] py-2">
+                <div className="h-3.5 w-32 animate-pulse rounded bg-slate-800/80" />
+                <div className="h-28 animate-pulse rounded-lg bg-slate-800/50" />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="border-t border-slate-800/70 px-3.5 py-1.5 text-[10px] text-slate-500">
