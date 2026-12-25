@@ -14,13 +14,14 @@ rules_version = '2';
 // Document ID:
 //   - Scraper events: deterministic `{gameId}_{slug}` (<= 128 chars)
 //   - Manual events: auto-generated Firestore ID (<= 128 chars)
-// Fields (14 required, 1 optional; no extraneous fields allowed):
+// Fields (14 required, 2 optional; no extraneous fields allowed):
 //   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
 //   - title: string (required, 1..200 chars)
 //   - category: string (required, enum: 'event' | 'banner' | 'endgame' | 'maintenance' | 'other')
 //   - startTime: timestamp (required, UTC)
 //   - endTime: timestamp (required, UTC, must be >= startTime)
 //   - description: string (required, 0..2000 chars)
+//   - personalNote: string (optional, 0..1000 chars) - personal reminder/notes
 //   - sourceUrl: string (required, 0..500 chars, empty or http(s):// URL)
 //   - imageUrl: string (optional, 0..1000 chars, empty or http(s):// URL)
 //   - source: string (required, enum: 'manual' | 'scraper', immutable on update)
@@ -29,6 +30,16 @@ rules_version = '2';
 //   - isHidden: bool (required, used for soft-deleting scraper events)
 //   - lastScrapedAt: timestamp | null (required)
 //   - createdAt: timestamp (required, UTC)
+//   - updatedAt: timestamp (required, UTC)
+//
+// Collection: daily_checklist
+// Document ID: fixed allowlist of 8 task IDs:
+//   'genshin_daily' | 'hsr_daily' | 'endfield_daily' | 'silver_palace_daily' |
+//   'genshin_weekly' | 'hsr_weekly' | 'endfield_weekly' | 'silver_palace_weekly'
+// Access: Client read/create/update for allowlisted task IDs only; delete denied.
+// Fields (3 required; no extraneous fields allowed):
+//   - taskId: string (required, must equal document ID in the 8-task allowlist)
+//   - checkedAt: timestamp | null (required, UTC timestamp when checked, null when unchecked)
 //   - updatedAt: timestamp (required, UTC)
 //
 // Collection: scraper_status
@@ -80,6 +91,20 @@ service cloud.firestore {
         source in ['manual', 'scraper'];
     }
 
+    function isValidChecklistTaskId(taskId) {
+      return taskId is string &&
+        taskId in [
+          'genshin_daily',
+          'hsr_daily',
+          'endfield_daily',
+          'silver_palace_daily',
+          'genshin_weekly',
+          'hsr_weekly',
+          'endfield_weekly',
+          'silver_palace_weekly'
+        ];
+    }
+
     function isValidNullableTimestamp(value) {
       return value == null || value is timestamp;
     }
@@ -120,6 +145,7 @@ service cloud.firestore {
         'startTime',
         'endTime',
         'description',
+        'personalNote',
         'sourceUrl',
         'imageUrl',
         'source',
@@ -143,6 +169,10 @@ service cloud.firestore {
         data.endTime >= data.startTime &&
         data.description is string &&
         data.description.size() <= 2000 &&
+        (!('personalNote' in data) || (
+          data.personalNote is string &&
+          data.personalNote.size() <= 1000
+        )) &&
         data.sourceUrl is string &&
         data.sourceUrl.size() <= 500 &&
         (data.sourceUrl == '' || isValidUrl(data.sourceUrl)) &&
@@ -159,14 +189,26 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidDailyChecklistItem(taskId, data) {
+      let requiredFields = ['taskId', 'checkedAt', 'updatedAt'];
+
+      return isValidChecklistTaskId(taskId) &&
+        hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.taskId is string &&
+        data.taskId == taskId &&
+        isValidNullableTimestamp(data.checkedAt) &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
     // Events collection: single-user personal app (unauthenticated by design)
     // Supports: onSnapshot(orderBy('endTime', 'asc')), addEvent, updateEvent,
-    // toggleComplete, soft-delete for scraper events, hard-delete for manual
-    // events, and seedDummyData (set with merge: true).
+    // savePersonalNote, toggleComplete, soft-delete/restore for scraper events,
+    // hard-delete for manual events, and seedDummyData (set with merge: true).
     match /events/{eventId} {
       allow read: if true;
 
@@ -182,6 +224,19 @@ service cloud.firestore {
       // Only manual events may be hard-deleted; scraper events use soft-delete
       // (updating isHidden to true) so the auto-scraper does not resurrect them.
       allow delete: if resource.data.source == 'manual';
+    }
+
+    // Daily & weekly reset checklist: single-user personal app
+    // Restricted to the fixed allowlist of 8 task document IDs; delete denied.
+    match /daily_checklist/{taskId} {
+      allow read: if true;
+
+      allow create, update: if isValidDailyChecklistItem(
+        taskId,
+        request.resource.data
+      );
+
+      allow delete: if false;
     }
 
     // Scraper status collection: read-only from client; written exclusively

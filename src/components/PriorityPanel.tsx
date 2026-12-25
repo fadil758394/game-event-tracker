@@ -1,6 +1,13 @@
 'use client';
 
-import { AlertTriangle, Check, CheckCircle2, Clock, ExternalLink } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  StickyNote,
+} from 'lucide-react';
 import { CATEGORY_LABELS, GAMES } from '@/lib/games';
 import { PRIORITY_WINDOW_MS, formatWibDateTime, getCountdown } from '@/lib/time';
 import { GameEvent } from '@/types/event';
@@ -127,6 +134,12 @@ export function PriorityPanel({
                   {ev.description && (
                     <p className="mt-1 line-clamp-2 text-xs text-slate-400">
                       {ev.description}
+                    </p>
+                  )}
+                  {ev.personalNote && (
+                    <p className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200">
+                      <StickyNote className="h-3 w-3 shrink-0 text-amber-300" />
+                      <span className="truncate">{ev.personalNote}</span>
                     </p>
                   )}
                 </div>

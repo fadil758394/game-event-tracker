@@ -1,14 +1,20 @@
 'use client';
 
+import { useState } from 'react';
 import {
   Calendar,
+  CalendarPlus,
   Check,
   Clock,
+  Download,
   ExternalLink,
   Pencil,
+  Save,
+  StickyNote,
   Trash2,
   X,
 } from 'lucide-react';
+import { buildGoogleCalendarUrl, downloadEventIcs } from '@/lib/calendar';
 import { CATEGORY_LABELS, GAMES } from '@/lib/games';
 import { formatWibDateTime, getCountdown } from '@/lib/time';
 import { GameEvent } from '@/types/event';
@@ -19,6 +25,7 @@ interface EventDetailModalProps {
   now: number;
   onClose: () => void;
   onToggleComplete: (event: GameEvent) => void;
+  onSaveNote: (event: GameEvent, note: string) => Promise<void>;
   onEdit: (event: GameEvent) => void;
   onDelete: (event: GameEvent) => void;
 }
@@ -28,13 +35,57 @@ export function EventDetailModal({
   now,
   onClose,
   onToggleComplete,
+  onSaveNote,
   onEdit,
   onDelete,
 }: EventDetailModalProps) {
   if (!event) return null;
 
+  return (
+    <EventDetailModalBody
+      key={event.id}
+      event={event}
+      now={now}
+      onClose={onClose}
+      onToggleComplete={onToggleComplete}
+      onSaveNote={onSaveNote}
+      onEdit={onEdit}
+      onDelete={onDelete}
+    />
+  );
+}
+
+interface EventDetailModalBodyProps extends Omit<EventDetailModalProps, 'event'> {
+  event: GameEvent;
+}
+
+function EventDetailModalBody({
+  event,
+  now,
+  onClose,
+  onToggleComplete,
+  onSaveNote,
+  onEdit,
+  onDelete,
+}: EventDetailModalBodyProps) {
+  const [noteDraft, setNoteDraft] = useState(event.personalNote ?? '');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteSaved, setNoteSaved] = useState(false);
+
   const game = GAMES[event.gameId];
   const countdown = getCountdown(event.endTime, now);
+  const noteChanged = noteDraft.trim() !== (event.personalNote ?? '').trim();
+
+  const handleSaveNote = async () => {
+    try {
+      setSavingNote(true);
+      await onSaveNote(event, noteDraft);
+      setNoteSaved(true);
+      setTimeout(() => setNoteSaved(false), 2000);
+    } finally {
+      setSavingNote(false);
+    }
+  };
 
   return (
     <div
@@ -45,7 +96,7 @@ export function EventDetailModal({
       aria-labelledby="detail-modal-title"
     >
       <div
-        className="w-full max-w-lg rounded-t-2xl border border-slate-800 bg-[#11151f] p-5 shadow-2xl sm:rounded-2xl sm:p-6"
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-800 bg-[#11151f] p-5 shadow-2xl sm:rounded-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -142,20 +193,81 @@ export function EventDetailModal({
           </div>
         </div>
 
-        {event.sourceUrl && (
+        {/* Personal Note (never overwritten by auto-scraper) */}
+        <div className="mt-4 rounded-xl border border-slate-800/90 bg-[#0c1018] p-3.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <label
+              htmlFor="input-personal-note"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300"
+            >
+              <StickyNote className="h-3.5 w-3.5" />
+              Catatan Pribadi
+            </label>
+            <span className="text-[10px] text-slate-500">
+              Aman dari overwrite auto-scraper
+            </span>
+          </div>
+          <textarea
+            id="input-personal-note"
+            rows={2}
+            maxLength={1000}
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            placeholder="Misal: tinggal stage terakhir, tabung pull buat fase 2..."
+            className="w-full resize-none rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-amber-400/60"
+          />
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-emerald-400">
+              {noteSaved ? '✓ Catatan tersimpan' : ''}
+            </span>
+            <button
+              type="button"
+              disabled={!noteChanged || savingNote}
+              onClick={handleSaveNote}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-3 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Save className="h-3 w-3" />
+              {savingNote ? 'Menyimpan...' : 'Simpan Catatan'}
+            </button>
+          </div>
+        </div>
+
+        {/* External & Calendar Export Links */}
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <a
-            href={event.sourceUrl}
+            href={buildGoogleCalendarUrl(event)}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-sky-400 hover:text-sky-300 hover:underline"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
           >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Buka halaman sumber event
+            <CalendarPlus className="h-3.5 w-3.5" />
+            Google Calendar
           </a>
-        )}
+
+          <button
+            type="button"
+            onClick={() => downloadEventIcs(event)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download .ics
+          </button>
+
+          {event.sourceUrl && (
+            <a
+              href={event.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-sky-300"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Sumber Event
+            </a>
+          )}
+        </div>
 
         {/* Action buttons */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-4">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-4">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -174,7 +286,7 @@ export function EventDetailModal({
               className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Hapus
+              {event.source === 'scraper' ? 'Sembunyikan' : 'Hapus'}
             </button>
           </div>
 

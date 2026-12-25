@@ -1,12 +1,23 @@
 'use client';
 
-import { CalendarClock, Cloud, Database, Plus, RotateCcw } from 'lucide-react';
+import {
+  Activity,
+  CalendarClock,
+  Cloud,
+  Database,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
 import { PwaInstallButton } from '@/components/PwaInstallButton';
+import { GAME_ORDER } from '@/lib/games';
 import { formatWibClock } from '@/lib/time';
+import { GameId, ScraperStatus } from '@/types/event';
 
 interface HeaderProps {
   now: number;
   mode: 'firestore' | 'local';
+  scraperStatuses: Record<GameId, ScraperStatus | null>;
+  onOpenScraperStatus: () => void;
   onAddClick: () => void;
   onSeedDummy: () => void;
 }
@@ -14,9 +25,33 @@ interface HeaderProps {
 export function Header({
   now,
   mode,
+  scraperStatuses,
+  onOpenScraperStatus,
   onAddClick,
   onSeedDummy,
 }: HeaderProps) {
+  const statusList = GAME_ORDER.map((id) => scraperStatuses[id]).filter(
+    (s): s is ScraperStatus => s !== null
+  );
+  const okCount = statusList.filter((s) => s.status === 'success').length;
+  const errCount = statusList.filter((s) => s.status === 'error').length;
+
+  const scraperPillClass =
+    mode === 'local' || statusList.length === 0
+      ? 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
+      : errCount > 0
+        ? 'bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+        : 'bg-sky-500/15 text-sky-300 hover:bg-sky-500/25';
+
+  const scraperPillLabel =
+    mode === 'local'
+      ? 'Status Scraper'
+      : statusList.length === 0
+        ? 'Scraper: Menunggu'
+        : errCount > 0
+          ? `Scraper ${okCount}/${GAME_ORDER.length} (${errCount} err)`
+          : `Scraper ${okCount}/${GAME_ORDER.length} OK`;
+
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#090b10]/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
@@ -28,8 +63,11 @@ export function Header({
             <h1 className="text-base font-bold tracking-tight text-slate-100 sm:text-lg">
               Game Event Calendar
             </h1>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-400">
-              <span className="font-mono text-[11px] text-slate-300" suppressHydrationWarning>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+              <span
+                className="font-mono text-[11px] text-slate-300"
+                suppressHydrationWarning
+              >
                 {now > 0 ? formatWibClock(now) : 'Memuat waktu WIB...'}
               </span>
               <span className="hidden text-slate-600 sm:inline">•</span>
@@ -57,6 +95,16 @@ export function Header({
                   </>
                 )}
               </span>
+              <button
+                id="btn-scraper-status"
+                type="button"
+                onClick={onOpenScraperStatus}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition ${scraperPillClass}`}
+                title="Lihat detail status auto-scraper tiap game"
+              >
+                <Activity className="h-3 w-3" />
+                {scraperPillLabel}
+              </button>
             </div>
           </div>
         </div>

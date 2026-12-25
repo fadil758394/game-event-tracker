@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "scrape": "tsx scripts/scraper/index.ts",
-    "scrape:dry": "tsx scripts/scraper/index.ts --dry-run"
+    "scrape:dry": "tsx scripts/scraper/index.ts --dry-run",
+    "notify": "tsx scripts/scraper/notifier.ts",
+    "notify:dry": "tsx scripts/scraper/notifier.ts --dry-run"
   },
   "dependencies": {
     "cheerio": "^1.2.0",

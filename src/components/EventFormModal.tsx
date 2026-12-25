@@ -38,6 +38,9 @@ export function EventFormModal({
     toWibDateTimeInput(editingEvent?.endTime ?? Date.now() + 7 * DAY_MS)
   );
   const [description, setDescription] = useState(editingEvent?.description ?? '');
+  const [personalNote, setPersonalNote] = useState(
+    editingEvent?.personalNote ?? ''
+  );
   const [sourceUrl, setSourceUrl] = useState(editingEvent?.sourceUrl ?? '');
   const [imageUrl, setImageUrl] = useState(editingEvent?.imageUrl ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +73,7 @@ export function EventFormModal({
           startTime,
           endTime,
           description: description.trim(),
+          personalNote: personalNote.trim(),
           sourceUrl: sourceUrl.trim(),
           imageUrl: imageUrl.trim(),
         },
@@ -226,7 +230,7 @@ export function EventFormModal({
               htmlFor="input-description"
               className="mb-1.5 block text-xs font-medium text-slate-300"
             >
-              Catatan / Reward (Opsional)
+              Deskripsi / Reward (Opsional)
             </label>
             <textarea
               id="input-description"
@@ -235,6 +239,25 @@ export function EventFormModal({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Contoh: 800 Stellar Jade, reset Senin jam 03:00 WIB"
               className="w-full resize-none rounded-xl border border-slate-700/80 bg-[#0c1018] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-sky-500"
+            />
+          </div>
+
+          {/* Personal Note */}
+          <div>
+            <label
+              htmlFor="input-form-personal-note"
+              className="mb-1.5 block text-xs font-medium text-amber-300"
+            >
+              Catatan Pribadi (Opsional — tidak ditimpa auto-scraper)
+            </label>
+            <textarea
+              id="input-form-personal-note"
+              rows={2}
+              maxLength={1000}
+              value={personalNote}
+              onChange={(e) => setPersonalNote(e.target.value)}
+              placeholder="Contoh: tinggal stage 4, kumpulin pull dulu..."
+              className="w-full resize-none rounded-xl border border-slate-700/80 bg-[#0c1018] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-amber-400"
             />
           </div>
 

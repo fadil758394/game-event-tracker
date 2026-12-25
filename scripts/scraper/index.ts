@@ -3,6 +3,7 @@ import {
   recordScraperStatus,
   safeUpsertGameEvents,
 } from './firebaseAdmin';
+import { runUrgentEventNotifications } from './notifier';
 import { scrapeEndfield } from './sources/endfield';
 import { scrapeGenshin } from './sources/genshin';
 import { scrapeHsr } from './sources/hsr';
@@ -111,6 +112,16 @@ async function main() {
   console.log(
     `\n[Scraper] Selesai: ${successCount}/${SCRAPERS.length} sumber berhasil.`
   );
+
+  if (!DRY_RUN && db) {
+    try {
+      await runUrgentEventNotifications(db);
+    } catch (err) {
+      console.warn(
+        `⚠️  [Notifier] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
 
   // Jangan gagalkan seluruh job jika minimal 1 sumber berhasil; hanya exit 1 jika semua 4 gagal total
   if (successCount === 0) {

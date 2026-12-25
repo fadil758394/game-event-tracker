@@ -7,6 +7,9 @@ import {
   Crosshair,
   GanttChart,
   List,
+  StickyNote,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { CATEGORY_LABELS, GAME_ORDER, GAMES } from '@/lib/games';
 import {
@@ -29,7 +32,8 @@ interface TimelineGanttProps {
 }
 
 const PAST_DAYS = 3;
-const DAY_WIDTH_PX = 56;
+const ZOOM_WIDTHS = [40, 56, 84] as const;
+const ZOOM_LABELS = ['Padat', 'Normal', 'Lebar'] as const;
 const BAR_HEIGHT_PX = 38;
 const BAR_GAP_PX = 8;
 
@@ -66,15 +70,17 @@ export function TimelineGantt({
   onSelectEvent,
   onToggleComplete,
 }: TimelineGanttProps) {
-  const [futureDays, setFutureDays] = useState<14 | 21 | 30>(21);
+  const [futureDays, setFutureDays] = useState<7 | 14 | 21 | 30>(21);
+  const [zoomIndex, setZoomIndex] = useState<0 | 1 | 2>(1);
   const [viewMode, setViewMode] = useState<'gantt' | 'list'>('gantt');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
+  const dayWidthPx = ZOOM_WIDTHS[zoomIndex];
   const totalDays = PAST_DAYS + futureDays;
   const todayStartMs = useMemo(() => getWibDayStartMs(now), [now]);
   const rangeStartMs = todayStartMs - PAST_DAYS * DAY_MS;
   const rangeEndMs = rangeStartMs + totalDays * DAY_MS;
-  const totalWidthPx = totalDays * DAY_WIDTH_PX;
+  const totalWidthPx = totalDays * dayWidthPx;
 
   const days = useMemo(() => {
     return Array.from({ length: totalDays }, (_, idx) => {
@@ -90,7 +96,7 @@ export function TimelineGantt({
 
   const nowOffsetPx = Math.max(
     0,
-    Math.min(totalWidthPx, ((now - rangeStartMs) / DAY_MS) * DAY_WIDTH_PX)
+    Math.min(totalWidthPx, ((now - rangeStartMs) / DAY_MS) * dayWidthPx)
   );
 
   const visibleGameOrder = GAME_ORDER.filter((id) => selectedGames.includes(id));
@@ -109,9 +115,9 @@ export function TimelineGantt({
         el.scrollLeft = Math.max(0, nowOffsetPx - 110);
       }
     }
-    // Only auto-position on viewMode switch or initial mount
+    // Only auto-position on viewMode or zoom change
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode]);
+  }, [viewMode, zoomIndex]);
 
   const sortedForList = useMemo(
     () => [...events].sort((a, b) => a.endTime - b.endTime),
@@ -137,7 +143,7 @@ export function TimelineGantt({
               Timeline Event
             </h2>
             <p className="text-xs text-slate-400">
-              Klik bar event untuk detail, edit, atau tandai selesai
+              Klik bar event untuk detail, catatan, kalender, atau tandai selesai
             </p>
           </div>
         </div>
@@ -175,8 +181,9 @@ export function TimelineGantt({
 
           {viewMode === 'gantt' && (
             <>
+              {/* Range switcher (7H / 14H / 21H / 30H) */}
               <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950/70 p-0.5">
-                {([14, 21, 30] as const).map((d) => (
+                {([7, 14, 21, 30] as const).map((d) => (
                   <button
                     key={d}
                     type="button"
@@ -190,6 +197,38 @@ export function TimelineGantt({
                     {d}H
                   </button>
                 ))}
+              </div>
+
+              {/* Zoom control */}
+              <div
+                className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-950/70 p-0.5"
+                title={`Zoom timeline: ${ZOOM_LABELS[zoomIndex]}`}
+              >
+                <button
+                  type="button"
+                  disabled={zoomIndex === 0}
+                  onClick={() =>
+                    setZoomIndex((z) => Math.max(0, z - 1) as 0 | 1 | 2)
+                  }
+                  aria-label="Perkecil zoom timeline"
+                  className="rounded-md p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-35"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <span className="px-1.5 font-mono text-[10px] text-slate-300">
+                  {ZOOM_LABELS[zoomIndex]}
+                </span>
+                <button
+                  type="button"
+                  disabled={zoomIndex === 2}
+                  onClick={() =>
+                    setZoomIndex((z) => Math.min(2, z + 1) as 0 | 1 | 2)
+                  }
+                  aria-label="Perbesar zoom timeline"
+                  className="rounded-md p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-35"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
               </div>
 
               <button
@@ -263,7 +302,7 @@ export function TimelineGantt({
                   {days.map((d) => (
                     <div
                       key={d.ms}
-                      style={{ width: `${DAY_WIDTH_PX}px` }}
+                      style={{ width: `${dayWidthPx}px` }}
                       className={`flex shrink-0 flex-col items-center justify-center border-r border-slate-800/60 text-center ${
                         d.isToday ? 'bg-rose-500/15' : ''
                       }`}
@@ -297,7 +336,7 @@ export function TimelineGantt({
                     {days.map((d) => (
                       <div
                         key={d.ms}
-                        style={{ width: `${DAY_WIDTH_PX}px` }}
+                        style={{ width: `${dayWidthPx}px` }}
                         className={`h-full shrink-0 border-r border-slate-800/40 ${
                           d.isToday ? 'bg-rose-500/[0.04]' : ''
                         }`}
@@ -352,10 +391,10 @@ export function TimelineGantt({
                               );
                               const leftPx =
                                 ((clampedStart - rangeStartMs) / DAY_MS) *
-                                DAY_WIDTH_PX;
+                                dayWidthPx;
                               const rawWidthPx =
                                 ((clampedEnd - clampedStart) / DAY_MS) *
-                                DAY_WIDTH_PX;
+                                dayWidthPx;
                               const widthPx = Math.max(rawWidthPx, 44);
                               const topPx =
                                 12 + laneIdx * (BAR_HEIGHT_PX + BAR_GAP_PX);
@@ -513,6 +552,12 @@ export function TimelineGantt({
                         >
                           Sampai {formatWibDateTime(ev.endTime)}
                         </p>
+                        {ev.personalNote && (
+                          <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-200">
+                            <StickyNote className="h-3 w-3 shrink-0 text-amber-300" />
+                            <span className="truncate">{ev.personalNote}</span>
+                          </p>
+                        )}
                       </div>
                     </div>
 

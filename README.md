@@ -1,16 +1,19 @@
 # Game Event Calendar & Priority Tracker
 
-Aplikasi web responsif (Desktop & Mobile) untuk memantau jadwal event, banner gacha, endgame reset, dan maintenance dari 4 game sekaligus — lengkap dengan **Priority Panel** berbasis countdown real-time **WIB (UTC+7)**, tampilan **Timeline Gantt & Daftar**, **sinkronisasi real-time Cloud Firestore**, serta **Auto-Scraper terjadwal via GitHub Actions**.
+Aplikasi web responsif (Desktop, Mobile, & **PWA Android**) untuk memantau jadwal event, banner gacha, endgame reset, dan maintenance dari 4 game sekaligus — lengkap dengan **Priority Panel** berbasis countdown real-time **WIB (UTC+7)**, **Daily & Weekly Reset Checklist**, tampilan **Timeline Gantt (Zoom & Range) & Daftar**, **sinkronisasi real-time Cloud Firestore**, **ekspor Google Calendar / `.ics`**, serta **Auto-Scraper & Notifikasi Telegram/Discord via GitHub Actions**.
 
 ---
 
 ## Fitur Utama
 
 - **Panel Prioritas (`< 3 Hari`)** — Menampilkan event yang belum selesai dan akan segera berakhir dengan countdown real-time dalam zona waktu **WIB (`Asia/Jakarta`, UTC+7)**.
-- **Timeline Gantt & Mode Daftar** — Visualisasi jadwal event secara horizontal lengkap dengan garis penanda **"Hari Ini"**, gambar banner mini pada kartu/timeline (melalui proxy `/api/banner`), serta mode daftar yang nyaman di mobile.
-- **Filter & Tracking Progress** — Filter berdasarkan game, toggle tampilkan/sembunyikan event yang sudah selesai, tandai selesai, serta tambah/edit/hapus event manual.
-- **Real-Time Sync + Mode Demo Lokal** — Terhubung langsung ke **Firebase Cloud Firestore** (`onSnapshot`) agar status centang dan event tersinkron otomatis antara PC & HP. Jika variabel Firebase belum dikonfigurasi, aplikasi otomatis berjalan dalam **Mode Demo Lokal** (`localStorage` + dummy data).
-- **Auto-Scraper Terjadwal (Anti-Overwrite)** — Script Node.js mandiri di [`scripts/scraper/`](scripts/scraper/) berjalan otomatis setiap 12 jam lewat GitHub Actions. Setiap sumber berjalan independen (`Promise.allSettled`), tidak pernah menghapus data lama jika situs gagal diakses, dan tidak menimpa status `completed`, `isHidden`, atau event `manual`.
+- **Daily & Weekly Reset Checklist** — Countdown real-time menuju reset harian (**03:00 WIB**) & mingguan (**Senin 03:00 WIB**) server Asia beserta checklist cepat per game yang otomatis ter-reset begitu waktu reset lewat.
+- **Timeline Gantt & Mode Daftar** — Visualisasi jadwal horizontal lengkap dengan pilihan rentang (`7H / 14H / 21H / 30H`), kontrol zoom (`Padat / Normal / Lebar`), tombol cepat **"Hari Ini"**, gambar banner mini (melalui proxy `/api/banner`), serta mode daftar yang nyaman di HP.
+- **Filter Lengkap, Pencarian & Status Scraper** — Filter berdasarkan game & kategori (`Event`, `Banner / Gacha`, `Endgame Reset`, `Maintenance`, `Lainnya`), pencarian judul/catatan, indikator **Status Auto-Scraper** real-time di header, serta pemulihan event tersembunyi (*soft-deleted*).
+- **Catatan Pribadi & Ekspor Kalender** — Tambah catatan pribadi di tiap event (aman dari overwrite auto-scraper) dan ekspor jadwal 1 klik ke **Google Calendar** atau file **`.ics`** (lengkap dengan pengingat H-1).
+- **PWA (Install di HP Android)** — Dilengkapi Web App Manifest, Service Worker ringan, adaptive icons, dan tombol **Install App** di header agar bisa dipasang ke layar utama seperti aplikasi native.
+- **Real-Time Sync + Mode Demo Lokal** — Terhubung langsung ke **Firebase Cloud Firestore** (`onSnapshot`) agar status centang, catatan, dan checklist tersinkron otomatis antara PC & HP. Jika variabel Firebase belum dikonfigurasi, aplikasi otomatis berjalan dalam **Mode Demo Lokal** (`localStorage` + dummy data).
+- **Auto-Scraper & Notifikasi Otomatis** — Script Node.js mandiri di [`scripts/scraper/`](scripts/scraper/) berjalan otomatis setiap 12 jam lewat GitHub Actions dengan mekanisme anti-overwrite, plus notifikasi opsional ke **Discord Webhook** atau **Telegram Bot** untuk event mepet (`< 3 hari`) yang belum selesai.
 
 ---
 
@@ -30,7 +33,8 @@ Aplikasi web responsif (Desktop & Mobile) untuk memantau jadwal event, banner ga
 - **Framework:** Next.js 16 (App Router) & React 19 + TypeScript
 - **Styling & Icons:** Tailwind CSS v4 (Dark Mode default) + `lucide-react`
 - **Database & Sync:** Firebase Cloud Firestore (`firebase` Client SDK & `firebase-admin`)
-- **Auto-Scraper:** Node.js 22, `tsx`, `cheerio`, GitHub Actions
+- **PWA:** Next.js Web App Manifest (`src/app/manifest.ts`) + Service Worker (`public/sw.js`)
+- **Auto-Scraper & Notifier:** Node.js 22, `tsx`, `cheerio`, GitHub Actions, Discord Webhook & Telegram Bot API
 - **Deployment:** Vercel (frontend) & Firebase (Firestore + Security Rules)
 
 ---
@@ -81,75 +85,47 @@ npm run lint        # Cek ESLint
 npm run build       # Verifikasi TypeScript & production build Next.js
 npm run start       # Jalankan production server
 npm run scrape:dry  # Uji auto-scraper tanpa menulis ke Firestore
-npm run scrape      # Jalankan auto-scraper & upsert ke Firestore
+npm run scrape      # Jalankan auto-scraper, upsert ke Firestore, & kirim notifikasi
+npm run notify:dry  # Pratinjau daftar event mepet (< 3 hari) tanpa mengirim pesan
+npm run notify      # Kirim notifikasi event mepet ke Discord / Telegram
 ```
 
 ---
 
-## Auto-Scraper & GitHub Actions
+## Auto-Scraper, Notifikasi & GitHub Actions
 
 Workflow [`.github/workflows/scrape-events.yml`](.github/workflows/scrape-events.yml) berjalan otomatis setiap 12 jam (`00:00 UTC` / **07:00 WIB** dan `12:00 UTC` / **19:00 WIB**), serta dapat dipicu manual lewat tab **Actions → Run workflow**.
 
-### Setup Credential Scraper
+### Setup Credential Scraper & Notifikasi
 
 1. Buat Service Account Key (JSON) dari Firebase Console (`Project Settings → Service accounts → Generate new private key`).
-2. Untuk menjalankan di lokal, isi `FIREBASE_SERVICE_ACCOUNT_JSON` di `.env.local` (JSON 1 baris atau versi base64).
-3. Untuk GitHub Actions, tambahkan repository secret di **Settings → Secrets and variables → Actions** dengan nama:
-   - `FIREBASE_SERVICE_ACCOUNT_JSON`
-
-### Uji Scraper Tanpa Mengubah Database
-
-```bash
-npm run scrape:dry
-```
+2. Di GitHub repository, buka **Settings → Secrets and variables → Actions**:
+   - **Secrets (Wajib untuk sync):**
+     - `FIREBASE_SERVICE_ACCOUNT_JSON` — JSON service account (1 baris atau base64).
+   - **Secrets (Opsional untuk pengingat otomatis `< 3 hari`):**
+     - `DISCORD_WEBHOOK_URL` — URL Discord Webhook channel target.
+     - `TELEGRAM_BOT_TOKEN` — Token bot dari `@BotFather`.
+     - `TELEGRAM_CHAT_ID` — Chat ID penerima (bisa cek lewat `@userinfobot`).
+   - **Variables (Opsional):**
+     - `APP_URL` — URL Vercel dashboard kamu agar muncul link klik langsung di pesan notifikasi.
 
 ---
 
 ## Konvensi Waktu & Skema Firestore
 
-- **Zona Waktu:** Semua timestamp disimpan dalam **UTC** (`Timestamp` di Firestore, epoch ms di frontend) dan dikonversi ke **WIB (`Asia/Jakarta`, UTC+7)** di seluruh UI (jam header, timeline, countdown, dan form input). Jadwal server game yang bersumber dari waktu **Asia (UTC+8)** otomatis dinormalisasi ke UTC saat scraping.
-- **Collection `events`:** Menyimpan jadwal event (`gameId`, `title`, `category`, `startTime`, `endTime`, `description`, `sourceUrl`, `imageUrl`, `source`, `completed`, `completedAt`, `isHidden`, `lastScrapedAt`, `createdAt`, `updatedAt`). ID dokumen hasil scraper bersifat deterministik (`{gameId}_{slug}`) agar upsert idempotent.
-- **Collection `scraper_status`:** Menyimpan log status eksekusi terakhir per `gameId` (`status`, `lastRunAt`, `lastSuccessAt`, `eventsSynced`, `errorMessage`).
+- **Zona Waktu:** Semua timestamp disimpan dalam **UTC** (`Timestamp` di Firestore, epoch ms di frontend) dan dikonversi ke **WIB (`Asia/Jakarta`, UTC+7)** di seluruh UI. Jadwal server game yang bersumber dari waktu **Asia (UTC+8)** otomatis dinormalisasi ke UTC saat scraping.
+- **Collection `events`:** Menyimpan jadwal event beserta `personalNote` (opsional, tidak pernah ditimpa auto-scraper), `completed`, `completedAt`, dan `isHidden`. ID dokumen hasil scraper bersifat deterministik (`{gameId}_{slug}`).
+- **Collection `scraper_status`:** Menyimpan log status eksekusi terakhir per `gameId` (`status`, `lastRunAt`, `lastSuccessAt`, `eventsSynced`, `errorMessage`) yang ditampilkan langsung di modal status scraper pada UI.
+- **Collection `daily_checklist`:** Menyimpan timestamp centang terakhir (`checkedAt`) untuk 8 tugas harian & mingguan (`{gameId}_daily` & `{gameId}_weekly`) agar tersinkron antar perangkat.
 - **Security Rules:** Didefinisikan di [`firestore.rules`](firestore.rules) bersama konfigurasi [`firebase.json`](firebase.json) dan [`firestore.indexes.json`](firestore.indexes.json).
 
 ---
 
-## Struktur Proyek
+## Install sebagai Aplikasi Android (PWA)
 
-```text
-├── .github/workflows/
-│   └── scrape-events.yml        # Jadwal GitHub Actions auto-scraper (tiap 12 jam)
-├── scripts/scraper/
-│   ├── index.ts                 # Entry point runner & safe upsert (Promise.allSettled)
-│   ├── firebaseAdmin.ts         # Koneksi Firebase Admin SDK & logika anti-overwrite
-│   ├── types.ts                 # Tipe data scraper
-│   └── sources/                 # Parser masing-masing game (genshin, hsr, endfield, silverPalace)
-├── src/
-│   ├── app/
-│   │   ├── api/banner/route.ts  # Proxy gambar banner event
-│   │   ├── globals.css          # Tailwind v4 & dark scrollbar
-│   │   ├── layout.tsx           # Root layout dark mode
-│   │   └── page.tsx             # Dashboard utama
-│   ├── components/
-│   │   ├── Header.tsx           # Jam WIB, status sync, reset dummy, tombol tambah event
-│   │   ├── FilterBar.tsx        # Filter 4 game & toggle event selesai
-│   │   ├── PriorityPanel.tsx    # Daftar prioritas < 3 hari + countdown WIB
-│   │   ├── TimelineGantt.tsx    # Timeline Gantt horizontal + mode Daftar
-│   │   ├── EventBannerImage.tsx # Komponen gambar banner event
-│   │   ├── EventDetailModal.tsx # Detail event, centang selesai, edit & hapus
-│   │   └── EventFormModal.tsx   # Form tambah/edit event manual (input WIB)
-│   ├── hooks/
-│   │   └── useEvents.ts         # Listener Firestore real-time + fallback localStorage
-│   ├── lib/
-│   │   ├── firebase.ts          # Inisialisasi Firebase Client SDK
-│   │   ├── games.ts             # Konfigurasi warna & metadata 4 game
-│   │   ├── time.ts              # Utilitas konversi WIB (UTC+7) & countdown
-│   │   └── dummyData.ts         # Data dummy untuk Mode Demo Lokal
-│   └── types/
-│       └── event.ts             # Tipe TypeScript GameEvent & ScraperStatus
-├── firestore.rules              # Firestore Security Rules
-└── .env.example                 # Template environment variables
-```
+1. Buka URL Vercel aplikasi ini menggunakan **Google Chrome** di HP Android.
+2. Tekan tombol **Install App** di header (atau menu titik tiga Chrome `⋮` → **Install app / Tambahkan ke Layar Utama**).
+3. Aplikasi akan terpasang dengan icon sendiri dan terbuka fullscreen tanpa address bar.
 
 ---
 

@@ -37,10 +37,22 @@ export function getAdminFirestore(): Firestore {
   return adminDb;
 }
 
+function sanitizeText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, maxLen);
+}
+
+function sanitizeUrl(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim().slice(0, maxLen);
+  if (trimmed === '') return '';
+  return /^https?:\/\//i.test(trimmed) ? trimmed : '';
+}
+
 /**
  * Upsert aman ke Cloud Firestore:
  * - Tidak pernah menghapus data lama milik game tersebut.
- * - Tidak pernah menimpa field `completed`, `completedAt`, `isHidden`, atau event `source === "manual"`.
+ * - Tidak pernah menimpa field `completed`, `completedAt`, `isHidden`, `personalNote`, atau event `source === "manual"`.
  */
 export async function safeUpsertGameEvents(
   db: Firestore,
@@ -50,7 +62,7 @@ export async function safeUpsertGameEvents(
   if (events.length === 0) return 0;
 
   const nowTs = Timestamp.now();
-  const refs = events.map((ev) => db.collection('events').doc(ev.id));
+  const refs = events.map((ev) => db.collection('events').doc(ev.id.slice(0, 128)));
   const existingDocs = await db.getAll(...refs);
 
   const batch = db.batch();
@@ -59,6 +71,9 @@ export async function safeUpsertGameEvents(
   events.forEach((ev, idx) => {
     const docSnap = existingDocs[idx];
     const ref = refs[idx];
+    const safeTitle = sanitizeText(ev.title, 200) || 'Tanpa Judul';
+    const safeStartMs = ev.startTime;
+    const safeEndMs = Math.max(ev.endTime, safeStartMs);
 
     if (docSnap.exists) {
       const existing = docSnap.data();
@@ -67,18 +82,18 @@ export async function safeUpsertGameEvents(
         return;
       }
 
-      // Merge HANYA metadata jadwal — completed, completedAt, isHidden tetap utuh!
+      // Merge HANYA metadata jadwal — completed, completedAt, isHidden, personalNote tetap utuh!
       batch.set(
         ref,
         {
           gameId,
-          title: ev.title,
+          title: safeTitle,
           category: ev.category,
-          startTime: Timestamp.fromMillis(ev.startTime),
-          endTime: Timestamp.fromMillis(ev.endTime),
-          description: ev.description ?? existing?.description ?? '',
-          sourceUrl: ev.sourceUrl ?? existing?.sourceUrl ?? '',
-          imageUrl: ev.imageUrl ?? existing?.imageUrl ?? '',
+          startTime: Timestamp.fromMillis(safeStartMs),
+          endTime: Timestamp.fromMillis(safeEndMs),
+          description: sanitizeText(ev.description ?? existing?.description ?? '', 2000),
+          sourceUrl: sanitizeUrl(ev.sourceUrl ?? existing?.sourceUrl ?? '', 500),
+          imageUrl: sanitizeUrl(ev.imageUrl ?? existing?.imageUrl ?? '', 1000),
           source: 'scraper',
           lastScrapedAt: nowTs,
           updatedAt: nowTs,
@@ -89,13 +104,13 @@ export async function safeUpsertGameEvents(
     } else {
       batch.set(ref, {
         gameId,
-        title: ev.title,
+        title: safeTitle,
         category: ev.category,
-        startTime: Timestamp.fromMillis(ev.startTime),
-        endTime: Timestamp.fromMillis(ev.endTime),
-        description: ev.description ?? '',
-        sourceUrl: ev.sourceUrl ?? '',
-        imageUrl: ev.imageUrl ?? '',
+        startTime: Timestamp.fromMillis(safeStartMs),
+        endTime: Timestamp.fromMillis(safeEndMs),
+        description: sanitizeText(ev.description ?? '', 2000),
+        sourceUrl: sanitizeUrl(ev.sourceUrl ?? '', 500),
+        imageUrl: sanitizeUrl(ev.imageUrl ?? '', 1000),
         source: 'scraper',
         completed: false,
         completedAt: null,

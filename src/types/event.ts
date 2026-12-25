@@ -19,6 +19,7 @@ export interface GameEvent {
   /** UTC epoch milliseconds */
   endTime: number;
   description?: string;
+  personalNote?: string;
   sourceUrl?: string;
   imageUrl?: string;
   source: EventSource;
@@ -37,6 +38,7 @@ export interface EventFormValues {
   startTime: number;
   endTime: number;
   description?: string;
+  personalNote?: string;
   sourceUrl?: string;
   imageUrl?: string;
 }
@@ -49,3 +51,15 @@ export interface ScraperStatus {
   eventsSynced: number;
   errorMessage: string | null;
 }
+
+export type ResetCadence = 'daily' | 'weekly';
+
+export interface ResetTaskDefinition {
+  id: string;
+  gameId: GameId;
+  cadence: ResetCadence;
+  label: string;
+  hint: string;
+}
+
+export type ChecklistTimestamps = Record<string, number>;
