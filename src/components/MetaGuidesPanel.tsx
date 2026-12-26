@@ -85,7 +85,8 @@ function MetaAvatar({
   imageUrl?: string;
   sizeClass?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = Boolean(imageUrl && failedUrl === imageUrl);
   return (
     <div
       className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg border text-[11px] font-bold ${sizeClass} ${getRarityRing(rarity)}`}
@@ -97,7 +98,8 @@ function MetaAvatar({
           alt={name}
           className="h-full w-full object-cover"
           loading="lazy"
-          onError={() => setFailed(true)}
+          referrerPolicy="no-referrer"
+          onError={() => setFailedUrl(imageUrl ?? null)}
         />
       ) : (
         name.slice(0, 2).toUpperCase()
@@ -166,6 +168,11 @@ export function MetaGuidesPanel({
     const roles = new Set<string>();
     for (const c of guide.characters) {
       if (c.role) roles.add(c.role);
+      if (c.secondaryRoles) {
+        for (const sr of c.secondaryRoles) {
+          if (sr.role) roles.add(sr.role);
+        }
+      }
     }
     return Array.from(roles);
   }, [guide.characters]);
@@ -173,13 +180,18 @@ export function MetaGuidesPanel({
   const filteredCharacters = useMemo(() => {
     const q = search.trim().toLowerCase();
     return guide.characters.filter((c) => {
-      if (roleFilter !== 'all' && c.role !== roleFilter) return false;
+      const matchesRole =
+        roleFilter === 'all' ||
+        c.role === roleFilter ||
+        Boolean(c.secondaryRoles?.some((sr) => sr.role === roleFilter));
+      if (!matchesRole) return false;
       if (onlyOwned && !ownedSet.has(c.name.toLowerCase())) return false;
       if (!q) return true;
       const haystack = [
         c.name,
         c.element,
         c.role,
+        ...(c.secondaryRoles?.map((sr) => `${sr.role} ${sr.tier}`) ?? []),
         c.weaponType ?? '',
         c.tier,
         ...c.build.weapons,
@@ -215,21 +227,49 @@ export function MetaGuidesPanel({
     });
   }, [guide.teams, onlyOwned, ownedSet, search]);
 
-  const charactersByTier = useMemo(() => {
-    const grouped = new Map<MetaTier, MetaCharacterEntry[]>();
+  const tierPlacementsByTier = useMemo(() => {
+    interface TierPlacement {
+      key: string;
+      char: MetaCharacterEntry;
+      role: string;
+      tier: MetaTier;
+      tierNote?: string;
+    }
+    const grouped = new Map<MetaTier, TierPlacement[]>();
     for (const tier of META_TIERS) {
       grouped.set(tier, []);
     }
     for (const c of filteredCharacters) {
-      const list = grouped.get(c.tier) ?? [];
-      list.push(c);
-      grouped.set(c.tier, list);
+      if (roleFilter === 'all' || c.role === roleFilter) {
+        grouped.get(c.tier)?.push({
+          key: `${c.id}::primary`,
+          char: c,
+          role: c.role,
+          tier: c.tier,
+          tierNote: c.tierNote,
+        });
+      }
+      if (c.secondaryRoles && c.secondaryRoles.length > 0) {
+        for (const sr of c.secondaryRoles) {
+          if (roleFilter === 'all' || sr.role === roleFilter) {
+            grouped.get(sr.tier)?.push({
+              key: `${c.id}::${sr.role}`,
+              char: c,
+              role: sr.role,
+              tier: sr.tier,
+              tierNote: sr.tierNote ?? c.tierNote,
+            });
+          }
+        }
+      }
     }
     return META_TIERS.map((tier) => ({
       tier,
-      items: grouped.get(tier) ?? [],
+      items: (grouped.get(tier) ?? []).sort((a, b) =>
+        a.char.name.localeCompare(b.char.name)
+      ),
     })).filter((row) => row.items.length > 0);
-  }, [filteredCharacters]);
+  }, [filteredCharacters, roleFilter]);
 
   const characterByNameMap = useMemo(() => {
     const map = new Map<string, MetaCharacterEntry>();
@@ -491,7 +531,7 @@ export function MetaGuidesPanel({
       {/* SUB-TAB 1: TIER LIST (Multi-Column per Role ala Prydwen) */}
       {subTab === 'tier_list' && (
         <div className="mt-4 space-y-2.5">
-          {charactersByTier.length === 0 ? (
+          {tierPlacementsByTier.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-400">
               Tidak ada karakter yang cocok dengan filter saat ini.
             </div>
@@ -523,15 +563,16 @@ export function MetaGuidesPanel({
                   </div>
 
                   {/* Tier Rows */}
-                  {charactersByTier.map(({ tier, items }) => {
+                  {tierPlacementsByTier.map(({ tier, items }) => {
                     const style = META_TIER_STYLES[tier];
-                    const byColumn = new Map<string, MetaCharacterEntry[]>(
+                    const byColumn = new Map<string, typeof items>(
                       columns.map((c) => [c.key, []])
                     );
-                    for (const ch of items) {
-                      const colKey = resolveTierColumnKey(activeGame, ch.role);
-                      byColumn.get(colKey)?.push(ch);
+                    for (const placement of items) {
+                      const colKey = resolveTierColumnKey(activeGame, placement.role);
+                      byColumn.get(colKey)?.push(placement);
                     }
+                    const uniqueUnitCount = new Set(items.map((p) => p.char.id)).size;
 
                     return (
                       <div
@@ -547,7 +588,7 @@ export function MetaGuidesPanel({
                             {tier}
                           </span>
                           <span className="text-[10px] font-medium text-slate-300/80">
-                            {items.length} unit
+                            {uniqueUnitCount} unit
                           </span>
                         </div>
 
@@ -576,13 +617,14 @@ export function MetaGuidesPanel({
                                   </div>
                                 ) : (
                                   <div className="flex flex-wrap gap-1.5">
-                                    {colItems.map((char) => {
+                                    {colItems.map((placement) => {
+                                      const { char, role, tierNote } = placement;
                                       const owned = ownedSet.has(
                                         char.name.toLowerCase()
                                       );
                                       return (
                                         <button
-                                          key={char.id}
+                                          key={placement.key}
                                           type="button"
                                           onClick={() =>
                                             setCharModal({
@@ -591,7 +633,7 @@ export function MetaGuidesPanel({
                                               mode: 'view',
                                             })
                                           }
-                                          title={`${char.name} (${char.rarity}★ ${char.element} • ${char.role}${char.tierNote ? ` • ${char.tierNote}` : ''})`}
+                                          title={`${char.name} (${char.rarity}★ ${char.element} • ${role}${tierNote ? ` • ${tierNote}` : ''})`}
                                           className="group flex min-w-[130px] max-w-full flex-1 items-center gap-2 rounded-lg border border-slate-800/90 bg-slate-900/80 px-2 py-1.5 text-left transition hover:border-sky-500/45 hover:bg-slate-900 sm:flex-initial"
                                         >
                                           <MetaAvatar
@@ -614,8 +656,8 @@ export function MetaGuidesPanel({
                                             </div>
                                             <p className="truncate text-[10px] text-slate-400">
                                               {char.element}
-                                              {char.tierNote
-                                                ? ` • ${char.tierNote.split('•')[0].trim()}`
+                                              {tierNote
+                                                ? ` • ${tierNote.split('•')[0].trim()}`
                                                 : ''}
                                             </p>
                                           </div>

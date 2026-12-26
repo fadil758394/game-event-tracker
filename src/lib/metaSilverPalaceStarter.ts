@@ -99,21 +99,31 @@ const SILVER_TIER_ROWS: CompactSilverRow[] = [
 
   // T3 — NICHE CHARACTERS
   ['bunsen', 'Bunsen', 4, 'Fulmen', 'Amplifier', 'T3', 'P0'],
+
+  // Upcoming / Phase 2
+  ['red-rose', 'Red Rose', 5, 'Ignis', 'Amplifier', 'Unranked', 'Phase 2 (4 Jan)'],
 ];
 
+const SILVER_PRYDWEN_SLUG_OVERRIDES: Record<string, string> = {
+  cinderella: 'ashley',
+};
+
 export const SILVER_PALACE_STARTER_CHARACTERS: MetaCharacterEntry[] =
-  SILVER_TIER_ROWS.map(([id, name, rarity, element, role, tier, tierNote]) => ({
-    id,
-    name,
-    rarity,
-    element,
-    role,
-    tier,
-    tierNote,
-    prydwenSlug: id,
-    imageUrl: `https://cdn.prydwen.gg/images/silver-palace/characters/${id}_icon.webp`,
-    build: SILVER_CURATED_BUILDS[id] ?? EMPTY_BUILD,
-  }));
+  SILVER_TIER_ROWS.map(([id, name, rarity, element, role, tier, tierNote]) => {
+    const slug = SILVER_PRYDWEN_SLUG_OVERRIDES[id] ?? id;
+    return {
+      id,
+      name,
+      rarity,
+      element,
+      role,
+      tier,
+      tierNote,
+      prydwenSlug: slug,
+      imageUrl: `https://cdn.prydwen.gg/images/silver-palace/characters/${slug}_card.webp`,
+      build: SILVER_CURATED_BUILDS[id] ?? EMPTY_BUILD,
+    };
+  });
 
 export const SILVER_PALACE_STARTER_TEAMS: MetaTeamEntry[] = [
   {

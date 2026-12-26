@@ -338,6 +338,12 @@ export interface MetaCharacterBuild {
   notes: string;
 }
 
+export interface MetaCharacterRolePlacement {
+  role: string;
+  tier: MetaTier;
+  tierNote?: string;
+}
+
 export interface MetaCharacterEntry {
   id: string;
   name: string;
@@ -347,6 +353,8 @@ export interface MetaCharacterEntry {
   weaponType?: string;
   tier: MetaTier;
   tierNote?: string;
+  /** Role tambahan jika karakter tampil di lebih dari 1 kolom Tier List (misal DPS & Sub-DPS) */
+  secondaryRoles?: MetaCharacterRolePlacement[];
   prydwenSlug?: string;
   imageUrl?: string;
   build: MetaCharacterBuild;

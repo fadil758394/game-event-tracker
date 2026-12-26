@@ -75,6 +75,15 @@ const ENDFIELD_CURATED_BUILDS: Record<string, MetaCharacterBuild> = {
   },
 };
 
+const ENDFIELD_SECONDARY_ROLES: Record<
+  string,
+  { role: 'Damage' | 'Enabler' | 'Buffer'; tier: MetaTier; tierNote?: string }[]
+> = {
+  arcane: [{ role: 'Enabler', tier: 'T0', tierNote: 'WILL Form' }],
+  'argent-flow': [{ role: 'Enabler', tier: 'T0', tierNote: 'P0' }],
+  si: [{ role: 'Buffer', tier: 'T0', tierNote: 'P0' }],
+};
+
 const ENDFIELD_TIER_ROWS: CompactEndfieldRow[] = [
   // T0
   ['arcane', 'Arcane', 6, 'Electric', 'Damage', 'T0', 'INT Form'],
@@ -85,21 +94,20 @@ const ENDFIELD_TIER_ROWS: CompactEndfieldRow[] = [
   ['si', 'Si', 6, 'Nature', 'Damage', 'T0', 'P0'],
   ['typhoeus', 'Typhoeus', 6, 'Heat', 'Damage', 'T0', 'P0'],
   ['zhuang-fangyi', 'Zhuang Fangyi', 6, 'Electric', 'Damage', 'T0', 'P0'],
+  ['camille', 'Camille', 6, 'Electric', 'Enabler', 'T0', 'P0'],
   ['tangtang', 'Tangtang', 6, 'Cryo', 'Enabler', 'T0', 'P0'],
-  ['chen-qianyu', 'Chen Qianyu', 5, 'Physical', 'Enabler', 'T0', 'P0'],
   ['gilberta', 'Gilberta', 6, 'Nature', 'Buffer', 'T0', 'P0'],
-  ['kay', 'Kay', 6, 'Heat', 'Buffer', 'T0', 'P0'],
-  ['pogranichnik', 'Pogranichnik', 6, 'Physical', 'Buffer', 'T0', 'P0'],
-  ['camille', 'Camille', 6, 'Electric', 'Buffer', 'T0', 'Watchlist Down'],
   ['liino', 'Liino', 6, 'Nature', 'Buffer', 'T0', 'P0'],
+  ['perlica', 'Perlica', 5, 'Electric', 'Buffer', 'T0', 'Watchlist Down'],
+  ['pogranichnik', 'Pogranichnik', 6, 'Physical', 'Buffer', 'T0', 'P0'],
   ['xaihi', 'Xaihi', 5, 'Cryo', 'Buffer', 'T0', 'P0'],
 
   // T0.5
   ['avywenna', 'Avywenna', 5, 'Electric', 'Damage', 'T0.5', 'P0'],
   ['laevatain', 'Laevatain', 6, 'Heat', 'Damage', 'T0.5', 'P0'],
   ['yvonne', 'Yvonne', 6, 'Cryo', 'Damage', 'T0.5', 'P0'],
-  ['perlica', 'Perlica', 5, 'Electric', 'Enabler', 'T0.5', 'P0'],
-  ['mimino', 'Mimino', 5, 'Heat', 'Enabler', 'T0.5', 'P0'],
+  ['chen-qianyu', 'Chen Qianyu', 5, 'Physical', 'Enabler', 'T0.5', 'P0'],
+  ['kay', 'Kay', 6, 'Heat', 'Enabler', 'T0.5', 'P0'],
   ['ardelia', 'Ardelia', 6, 'Nature', 'Buffer', 'T0.5', 'Watchlist Down'],
 
   // T1
@@ -111,14 +119,17 @@ const ENDFIELD_TIER_ROWS: CompactEndfieldRow[] = [
   ['wulfgard', 'Wulfgard', 5, 'Heat', 'Enabler', 'T1', 'P0'],
   ['akekuri', 'Akekuri', 4, 'Heat', 'Buffer', 'T1', 'P0'],
   ['antal', 'Antal', 4, 'Electric', 'Buffer', 'T1', 'P0'],
-  ['purrchena', 'Purrchena', 5, 'Electric', 'Buffer', 'T1', 'NEW'],
+  ['mimino', 'Mimino', 5, 'Heat', 'Buffer', 'T1', 'NEW'],
 
   // T1.5
   ['ember', 'Ember', 6, 'Heat', 'Enabler', 'T1.5', 'P0'],
   ['estella', 'Estella', 4, 'Cryo', 'Enabler', 'T1.5', 'P0'],
   ['fluorite', 'Fluorite', 4, 'Nature', 'Enabler', 'T1.5', 'P0'],
+  ['purrchena', 'Purrchena', 5, 'Electric', 'Enabler', 'T1.5', 'P0'],
   ['snowshine', 'Snowshine', 5, 'Cryo', 'Enabler', 'T1.5', 'P0'],
-  ['catcher', 'Catcher', 4, 'Physical', 'Enabler', 'T1.5', 'P0'],
+
+  // T2
+  ['catcher', 'Catcher', 4, 'Physical', 'Enabler', 'T2', 'P0'],
 ];
 
 export const ENDFIELD_STARTER_CHARACTERS: MetaCharacterEntry[] =
@@ -130,6 +141,9 @@ export const ENDFIELD_STARTER_CHARACTERS: MetaCharacterEntry[] =
     role,
     tier,
     tierNote,
+    ...(ENDFIELD_SECONDARY_ROLES[id]
+      ? { secondaryRoles: ENDFIELD_SECONDARY_ROLES[id] }
+      : {}),
     prydwenSlug: id,
     imageUrl: `https://cdn.prydwen.gg/images/arknights-endfield/characters/${id}_card.webp`,
     build: ENDFIELD_CURATED_BUILDS[id] ?? EMPTY_BUILD,

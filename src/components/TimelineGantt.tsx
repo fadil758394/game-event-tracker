@@ -74,7 +74,7 @@ export function TimelineGantt({
   onSelectEvent,
   onToggleComplete,
 }: TimelineGanttProps) {
-  const [futureDays, setFutureDays] = useState<7 | 14 | 21 | 30>(21);
+  const [futureDays, setFutureDays] = useState<7 | 14 | 21 | 30>(14);
   const [zoomIndex, setZoomIndex] = useState<0 | 1 | 2>(1);
   const [viewMode, setViewMode] = useState<'gantt' | 'list' | 'calendar'>('gantt');
   const scrollContainerRef = useRef<HTMLDivElement>(null);

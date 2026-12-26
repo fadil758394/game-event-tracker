@@ -73,6 +73,9 @@ export function MetaCharacterModal({
   const [weaponType, setWeaponType] = useState(character?.weaponType ?? '');
   const [tier, setTier] = useState<MetaTier>(character?.tier ?? 'T1');
   const [tierNote, setTierNote] = useState(character?.tierNote ?? '');
+  const [secondaryRoles, setSecondaryRoles] = useState<
+    { role: string; tier: MetaTier; tierNote?: string }[]
+  >(character?.secondaryRoles ?? []);
   const [prydwenSlug, setPrydwenSlug] = useState(character?.prydwenSlug ?? '');
   const [imageUrl, setImageUrl] = useState(character?.imageUrl ?? '');
 
@@ -110,6 +113,17 @@ export function MetaCharacterModal({
       return;
     }
 
+    const cleanRole = role.trim() || 'DPS';
+    const cleanedSecondary = secondaryRoles
+      .map((sr) => ({
+        role: sr.role.trim(),
+        tier: sr.tier,
+        ...(sr.tierNote?.trim() ? { tierNote: sr.tierNote.trim() } : {}),
+      }))
+      .filter(
+        (sr) => sr.role && sr.role.toLowerCase() !== cleanRole.toLowerCase()
+      );
+
     setSaving(true);
     setFormError(null);
     try {
@@ -118,10 +132,11 @@ export function MetaCharacterModal({
         name: cleanName,
         rarity,
         element: element.trim() || 'Unknown',
-        role: role.trim() || 'DPS',
+        role: cleanRole,
         weaponType: weaponType.trim() || undefined,
         tier,
         tierNote: tierNote.trim() || undefined,
+        secondaryRoles: cleanedSecondary.length > 0 ? cleanedSecondary : undefined,
         prydwenSlug: slugifyMetaId(prydwenSlug.trim() || cleanName),
         imageUrl: imageUrl.trim() || undefined,
         build: {
@@ -182,8 +197,16 @@ export function MetaCharacterModal({
                   <span
                     className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${META_TIER_STYLES[character.tier].badge}`}
                   >
-                    {character.tier}
+                    {character.role}: {character.tier}
                   </span>
+                  {character.secondaryRoles?.map((sr) => (
+                    <span
+                      key={sr.role}
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${META_TIER_STYLES[sr.tier].badge}`}
+                    >
+                      {sr.role}: {sr.tier}
+                    </span>
+                  ))}
                   {character.tierNote && (
                     <span className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] text-slate-300">
                       {character.tierNote}
@@ -207,7 +230,11 @@ export function MetaCharacterModal({
             </h3>
             {mode === 'view' && character && (
               <p className="mt-0.5 text-xs text-slate-400">
-                {character.rarity}★ • {character.element} • {character.role}
+                {character.rarity}★ • {character.element} •{' '}
+                {[
+                  character.role,
+                  ...(character.secondaryRoles?.map((sr) => sr.role) ?? []),
+                ].join(' / ')}
                 {character.weaponType ? ` • ${character.weaponType}` : ''}
               </p>
             )}
@@ -511,6 +538,111 @@ export function MetaCharacterModal({
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:border-sky-500 focus:outline-none"
                 />
               </div>
+            </div>
+
+            {/* Role Tambahan (Double Role) */}
+            <div className="rounded-xl border border-slate-800/90 bg-slate-900/45 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-300">
+                  Role Tambahan / Double Role (opsional)
+                </span>
+                {secondaryRoles.length < 3 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fallbackRole =
+                        meta.defaultRoles.find(
+                          (r) =>
+                            r.toLowerCase() !== role.trim().toLowerCase() &&
+                            !secondaryRoles.some(
+                              (sr) => sr.role.toLowerCase() === r.toLowerCase()
+                            )
+                        ) ?? 'Sub-DPS';
+                      setSecondaryRoles((prev) => [
+                        ...prev,
+                        { role: fallbackRole, tier },
+                      ]);
+                    }}
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/25"
+                  >
+                    + Tambah Role
+                  </button>
+                )}
+              </div>
+              {secondaryRoles.length > 0 ? (
+                <div className="mt-2 space-y-2">
+                  {secondaryRoles.map((sr, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-[1fr_92px_1fr_auto] items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={sr.role}
+                        onChange={(e) =>
+                          setSecondaryRoles((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, role: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="Sub-DPS / Buffer"
+                        className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                      />
+                      <select
+                        value={sr.tier}
+                        onChange={(e) =>
+                          setSecondaryRoles((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, tier: e.target.value as MetaTier }
+                                : item
+                            )
+                          )
+                        }
+                        className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                      >
+                        {META_TIERS.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={sr.tierNote ?? ''}
+                        onChange={(e) =>
+                          setSecondaryRoles((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, tierNote: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        placeholder="Catatan (opsional)"
+                        className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSecondaryRoles((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        aria-label="Hapus role tambahan"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Klik &quot;+ Tambah Role&quot; jika karakter ini muncul di lebih dari 1 kolom Tier List (misal DPS &amp; Sub-DPS).
+                </p>
+              )}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">

@@ -369,6 +369,28 @@ const GENSHIN_TIER_ROWS: CompactGenshinRow[] = [
   ['traveler-electro', 'Traveler Electro', 5, 'Electro', 'Support', 'T5', 'C6'],
 ];
 
+const GENSHIN_SECONDARY_ROLES: Record<
+  string,
+  { role: 'DPS' | 'Sub-DPS' | 'Support'; tier: MetaTier; tierNote?: string }[]
+> = {
+  anastasya: [{ role: 'Sub-DPS', tier: 'T0', tierNote: 'C0 • NEW' }],
+  mitya: [{ role: 'Sub-DPS', tier: 'T0.5', tierNote: 'C0' }],
+  'traveler-cryo': [{ role: 'Sub-DPS', tier: 'T0.5', tierNote: 'C6' }],
+  danica: [{ role: 'DPS', tier: 'T1', tierNote: 'C0 • NEW' }],
+  columbina: [{ role: 'DPS', tier: 'T1.5', tierNote: 'C0 • Partner (Lauma)' }],
+  mavuika: [{ role: 'Sub-DPS', tier: 'T1.5', tierNote: 'C0' }],
+  venti: [{ role: 'Sub-DPS', tier: 'T2', tierNote: 'C0 • CC' }],
+  'traveler-pyro': [{ role: 'DPS', tier: 'T2', tierNote: 'C6' }],
+  'raiden-shogun': [{ role: 'Sub-DPS', tier: 'T3', tierNote: 'C0 • Reaction' }],
+  'kuki-shinobu': [{ role: 'Sub-DPS', tier: 'T3', tierNote: 'C6 • Reaction' }],
+  'sangonomiya-kokomi': [{ role: 'Support', tier: 'T3', tierNote: 'C1' }],
+  dehya: [{ role: 'DPS', tier: 'T4', tierNote: 'C2' }],
+  barbara: [{ role: 'Sub-DPS', tier: 'T4', tierNote: 'C6 • Reaction' }],
+  thoma: [{ role: 'Sub-DPS', tier: 'T4', tierNote: 'C6 • Reaction' }],
+  lisa: [{ role: 'Support', tier: 'T4', tierNote: 'C6' }],
+  amber: [{ role: 'DPS', tier: 'T5', tierNote: 'C6' }],
+};
+
 export const GENSHIN_STARTER_CHARACTERS: MetaCharacterEntry[] =
   GENSHIN_TIER_ROWS.map(([id, name, rarity, element, role, tier, tierNote]) => ({
     id,
@@ -378,6 +400,9 @@ export const GENSHIN_STARTER_CHARACTERS: MetaCharacterEntry[] =
     role,
     tier,
     tierNote,
+    ...(GENSHIN_SECONDARY_ROLES[id]
+      ? { secondaryRoles: GENSHIN_SECONDARY_ROLES[id] }
+      : {}),
     prydwenSlug: id,
     imageUrl: `https://cdn.prydwen.gg/images/genshin-impact/characters/${id}_icon.webp`,
     build: GENSHIN_CURATED_BUILDS[id] ?? EMPTY_BUILD,

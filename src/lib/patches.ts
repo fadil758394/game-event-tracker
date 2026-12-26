@@ -28,6 +28,12 @@ export interface PatchCycleOverride {
   cycleDays: number;
   /** Opsional: jadwal livestream manual (UTC epoch ms) jika berbeda dari kalkulasi otomatis */
   livestreamMs?: number | null;
+  /** Opsional: versi patch berikutnya manual (misal "1.1" atau "4.0") */
+  nextVersion?: string | null;
+  /** Opsional: tanggal mulai patch berikutnya manual (UTC epoch ms) */
+  nextReleaseMs?: number | null;
+  /** Opsional: tanggal mulai Phase 2 manual (UTC epoch ms) */
+  phase2StartMs?: number | null;
 }
 
 export type PatchOverridesMap = Partial<Record<GameId, PatchCycleOverride>>;
@@ -50,7 +56,7 @@ export interface ComputedPatchStatus {
 }
 
 /**
- * Anchor default berbasis jadwal Rabu 10:00 WIB (03:00 UTC).
+ * Anchor default berbasis jadwal rilis 10:00 WIB (03:00 UTC).
  * Pengguna dapat mengkalibrasi ulang kapan saja dari panel Patch Cycle.
  */
 export const DEFAULT_PATCH_CONFIGS: Record<GameId, PatchCycleConfig> = {
@@ -88,12 +94,13 @@ export const DEFAULT_PATCH_CONFIGS: Record<GameId, PatchCycleConfig> = {
   silver_palace: {
     gameId: 'silver_palace',
     anchorVersion: '1.0',
-    anchorReleaseMs: Date.UTC(2026, 5, 10, 3, 0, 0),
+    // Global Launch 14 Des 2026 11:00 UTC+8 = 10:00 WIB (Phase 2: 4 Jan 2027, v1.1: 25 Jan 2027)
+    anchorReleaseMs: Date.UTC(2026, 11, 14, 3, 0, 0),
     cycleDays: 42,
     livestreamOffsetDays: 10,
     livestreamWibMinutes: 19 * 60,
     maxMinorBeforeMajor: 9,
-    isEstimatedCadence: true,
+    isEstimatedCadence: false,
   },
 };
 
@@ -146,17 +153,45 @@ export function computePatchStatus(
     typeof ov?.anchorReleaseMs === 'number' && Number.isFinite(ov.anchorReleaseMs)
       ? ov.anchorReleaseMs
       : base.anchorReleaseMs;
-  const cycleDays =
+  const baseCycleDays =
     typeof ov?.cycleDays === 'number' && ov.cycleDays >= 14 && ov.cycleDays <= 120
       ? Math.round(ov.cycleDays)
       : base.cycleDays;
 
-  const cycleMs = cycleDays * DAY_MS;
-  const cycleOffset = Math.floor((nowMs - anchorReleaseMs) / cycleMs);
+  const hasManualNextRelease =
+    typeof ov?.nextReleaseMs === 'number' &&
+    Number.isFinite(ov.nextReleaseMs) &&
+    ov.nextReleaseMs > anchorReleaseMs;
+  const manualNextVersion = ov?.nextVersion?.trim() || null;
 
-  const currentReleaseMs = anchorReleaseMs + cycleOffset * cycleMs;
-  let nextReleaseMs = currentReleaseMs + cycleMs;
-  const phase2StartMs = currentReleaseMs + Math.floor(cycleDays / 2) * DAY_MS;
+  const cycleMs = baseCycleDays * DAY_MS;
+  // Jika sekarang masih di dalam jendela manual nextReleaseMs, jangan lompat siklus
+  const rawCycleOffset =
+    hasManualNextRelease && nowMs < (ov!.nextReleaseMs as number)
+      ? 0
+      : Math.max(0, Math.floor((nowMs - anchorReleaseMs) / cycleMs));
+
+  const currentReleaseMs = anchorReleaseMs + rawCycleOffset * cycleMs;
+  let nextReleaseMs =
+    rawCycleOffset === 0 && hasManualNextRelease
+      ? (ov!.nextReleaseMs as number)
+      : currentReleaseMs + cycleMs;
+
+  const effectiveCycleDays = Math.max(
+    1,
+    Math.round((nextReleaseMs - currentReleaseMs) / DAY_MS)
+  );
+
+  const hasManualPhase2 =
+    rawCycleOffset === 0 &&
+    typeof ov?.phase2StartMs === 'number' &&
+    Number.isFinite(ov.phase2StartMs) &&
+    ov.phase2StartMs > currentReleaseMs &&
+    ov.phase2StartMs < nextReleaseMs;
+
+  const phase2StartMs = hasManualPhase2
+    ? (ov!.phase2StartMs as number)
+    : currentReleaseMs + Math.floor((nextReleaseMs - currentReleaseMs) / 2);
 
   // Hitung jadwal livestream (Jumat ~12 hari sebelum patch berikutnya, jam WIB)
   const rawLivestreamDay =
@@ -197,38 +232,46 @@ export function computePatchStatus(
       }
     }
 
-    const maintEv = upcomingGameEvents.find(
-      (ev) =>
-        ev.category === 'maintenance' &&
-        /version|patch|update|maintenance/i.test(ev.title) &&
-        ev.startTime > nowMs &&
-        Math.abs(ev.startTime - nextReleaseMs) <= 10 * DAY_MS
-    );
-    if (maintEv) {
-      nextReleaseMs = maintEv.endTime || maintEv.startTime;
-      syncedFromEventTitle = syncedFromEventTitle ?? maintEv.title;
+    if (!hasManualNextRelease) {
+      const maintEv = upcomingGameEvents.find(
+        (ev) =>
+          ev.category === 'maintenance' &&
+          /version|patch|update|maintenance/i.test(ev.title) &&
+          ev.startTime > nowMs &&
+          Math.abs(ev.startTime - nextReleaseMs) <= 10 * DAY_MS
+      );
+      if (maintEv) {
+        nextReleaseMs = maintEv.endTime || maintEv.startTime;
+        syncedFromEventTitle = syncedFromEventTitle ?? maintEv.title;
+      }
     }
   }
 
   const currentVersion = incrementVersion(
     anchorVersion,
-    cycleOffset,
+    rawCycleOffset,
     base.maxMinorBeforeMajor
   );
-  const nextVersion = incrementVersion(
-    anchorVersion,
-    cycleOffset + 1,
-    base.maxMinorBeforeMajor
-  );
+  const nextVersion =
+    rawCycleOffset === 0 && manualNextVersion
+      ? manualNextVersion
+      : incrementVersion(
+          anchorVersion,
+          rawCycleOffset + 1,
+          base.maxMinorBeforeMajor
+        );
 
   const elapsedMs = Math.max(0, nowMs - currentReleaseMs);
   const elapsedDays = Math.min(
-    cycleDays,
+    effectiveCycleDays,
     Math.max(1, Math.floor(elapsedMs / DAY_MS) + 1)
   );
   const progressPercent = Math.min(
     100,
-    Math.max(0, Math.round((elapsedMs / Math.max(1, nextReleaseMs - currentReleaseMs)) * 100))
+    Math.max(
+      0,
+      Math.round((elapsedMs / Math.max(1, nextReleaseMs - currentReleaseMs)) * 100)
+    )
   );
   const currentPhase: 1 | 2 = nowMs >= phase2StartMs ? 2 : 1;
 
@@ -236,7 +279,7 @@ export function computePatchStatus(
     gameId,
     currentVersion,
     nextVersion,
-    cycleDays,
+    cycleDays: effectiveCycleDays,
     currentReleaseMs,
     phase2StartMs,
     nextReleaseMs,
@@ -272,11 +315,26 @@ export function sanitizePatchOverrides(raw: unknown): PatchOverridesMap {
         typeof obj.livestreamMs === 'number' && Number.isFinite(obj.livestreamMs)
           ? obj.livestreamMs
           : null;
+      const nextVersion =
+        typeof obj.nextVersion === 'string' && obj.nextVersion.trim()
+          ? obj.nextVersion.trim().slice(0, 16)
+          : null;
+      const nextReleaseMs =
+        typeof obj.nextReleaseMs === 'number' && Number.isFinite(obj.nextReleaseMs)
+          ? obj.nextReleaseMs
+          : null;
+      const phase2StartMs =
+        typeof obj.phase2StartMs === 'number' && Number.isFinite(obj.phase2StartMs)
+          ? obj.phase2StartMs
+          : null;
       out[gameId] = {
         anchorVersion: obj.anchorVersion.trim().slice(0, 16),
         anchorReleaseMs: obj.anchorReleaseMs,
         cycleDays: Math.round(obj.cycleDays),
         ...(livestreamMs !== null ? { livestreamMs } : {}),
+        ...(nextVersion !== null ? { nextVersion } : {}),
+        ...(nextReleaseMs !== null ? { nextReleaseMs } : {}),
+        ...(phase2StartMs !== null ? { phase2StartMs } : {}),
       };
     }
   }

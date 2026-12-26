@@ -116,7 +116,12 @@ function PullItemAvatar({
     () => resolvePullItemIconUrls(gameId, bannerType, itemName, iconMap),
     [bannerType, gameId, iconMap, itemName]
   );
-  const [idx, setIdx] = useState(0);
+  const candidateKey = `${gameId}|${bannerType}|${itemName}|${candidates[0] ?? ''}`;
+  const [errState, setErrState] = useState<{ key: string; idx: number }>({
+    key: candidateKey,
+    idx: 0,
+  });
+  const idx = errState.key === candidateKey ? errState.idx : 0;
   const currentUrl = candidates[idx];
   const isWeapon = bannerType === 'weapon';
 
@@ -129,7 +134,7 @@ function PullItemAvatar({
           alt={itemName}
           loading="lazy"
           referrerPolicy="no-referrer"
-          onError={() => setIdx((prev) => prev + 1)}
+          onError={() => setErrState({ key: candidateKey, idx: idx + 1 })}
           className="h-full w-full object-cover"
         />
       ) : (

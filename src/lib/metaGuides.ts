@@ -385,6 +385,28 @@ export function sanitizeMetaCharacter(raw: unknown): MetaCharacterEntry | null {
       : id;
   const imageUrl = sanitizeOptionalUrl(src.imageUrl, 500);
 
+  const secondaryRoles: { role: string; tier: MetaTier; tierNote?: string }[] = [];
+  if (Array.isArray(src.secondaryRoles)) {
+    const seen = new Set<string>([role.toLowerCase()]);
+    for (const item of src.secondaryRoles) {
+      if (!item || typeof item !== 'object') continue;
+      const r =
+        typeof item.role === 'string' ? item.role.trim().slice(0, 40) : '';
+      if (!r || seen.has(r.toLowerCase())) continue;
+      seen.add(r.toLowerCase());
+      const note =
+        typeof item.tierNote === 'string'
+          ? item.tierNote.trim().slice(0, 60)
+          : '';
+      secondaryRoles.push({
+        role: r,
+        tier: normalizeMetaTier(item.tier),
+        ...(note ? { tierNote: note } : {}),
+      });
+      if (secondaryRoles.length >= 3) break;
+    }
+  }
+
   return {
     id,
     name,
@@ -394,6 +416,7 @@ export function sanitizeMetaCharacter(raw: unknown): MetaCharacterEntry | null {
     ...(weaponType ? { weaponType } : {}),
     tier: normalizeMetaTier(src.tier),
     ...(tierNote ? { tierNote } : {}),
+    ...(secondaryRoles.length > 0 ? { secondaryRoles } : {}),
     prydwenSlug,
     ...(imageUrl ? { imageUrl } : {}),
     build: sanitizeMetaBuild(src.build),

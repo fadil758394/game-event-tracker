@@ -115,22 +115,45 @@ const HSR_CURATED_BUILDS: Record<string, MetaCharacterBuild> = {
   },
 };
 
+const HSR_SECONDARY_ROLES: Record<
+  string,
+  { role: 'DPS' | 'Sub-DPS' | 'Amplifier' | 'Sustain'; tier: MetaTier; tierNote?: string }[]
+> = {
+  ashveil: [{ role: 'Sub-DPS', tier: 'T0', tierNote: 'E0 • Buff, SP-Friendly' }],
+  sparxie: [{ role: 'Sub-DPS', tier: 'T0', tierNote: 'E0 • SP-Unfriendly' }],
+  'trailblazer-elation': [{ role: 'DPS', tier: 'T0.5', tierNote: 'E6' }],
+  'march-7th-evernight': [
+    { role: 'Sub-DPS', tier: 'T0.5', tierNote: 'E0 • Buff, SP-Friendly' },
+  ],
+  gilgamesh: [{ role: 'DPS', tier: 'T1', tierNote: 'E0 • Energy, Buff' }],
+  anaxa: [{ role: 'Sub-DPS', tier: 'T1.5', tierNote: 'E0 • Debuff' }],
+  blade: [{ role: 'Sub-DPS', tier: 'T4', tierNote: 'E0 • SP-Friendly' }],
+  argenti: [{ role: 'DPS', tier: 'T5', tierNote: 'E0' }],
+};
+
+const HSR_IMAGE_SLUG_OVERRIDES: Record<string, string> = {
+  'dan-heng-imbibitor-lunae': 'imbibitor-lunae',
+  'march-7th-hunt': 'march-7th-swordmaster',
+  'mortenax-blade': 'blade-mortenax',
+  'topaz-and-numby': 'topaz',
+};
+
 const HSR_TIER_ROWS: CompactHsrRow[] = [
   // T0 — APEX CHARACTERS
   ['acheron', 'Acheron', 5, 'Lightning', 'DPS', 'T0', 'E0 • Debuff'],
   ['ashveil', 'Ashveil', 5, 'Lightning', 'DPS', 'T0', 'E0 • Buff, SP-Friendly'],
-  ['aventurine-waveflair', 'Aventurine Waveflair', 5, 'Imaginary', 'DPS', 'T0', 'E0'],
+  ['aventurine-waveflair', 'Aventurine Waveflair', 5, 'Quantum', 'DPS', 'T0', 'E0'],
   ['evanescia', 'Evanescia', 5, 'Physical', 'DPS', 'T0', 'E0'],
   ['himeko-nova', 'Himeko Nova', 5, 'Fire', 'DPS', 'T0', 'E0 • Energy, Buff'],
   ['silver-wolf-lv-999', 'Silver Wolf • Lv. 999', 5, 'Imaginary', 'DPS', 'T0', 'E0 • Advance, SP-Friendly'],
   ['sparxie', 'Sparxie', 5, 'Fire', 'DPS', 'T0', 'E0 • SP-Unfriendly'],
-  ['aha', 'Aha', 5, 'Fire', 'Amplifier', 'T0', 'E0 • Buff'],
+  ['aha', 'Aha', 5, 'Quantum', 'Amplifier', 'T0', 'E0 • Buff'],
   ['mortenax-blade', 'Mortenax Blade', 5, 'Fire', 'Amplifier', 'T0', 'E0 • Buff, Debuff, SP-Friendly'],
-  ['robin-summeretto', 'Robin Summeretto', 5, 'Physical', 'Amplifier', 'T0', 'E0 • Advance, Buff, Energy'],
-  ['trailblazer-elation', 'Trailblazer • Elation', 5, 'Imaginary', 'Amplifier', 'T0', 'E6 • Buff, SP-Friendly'],
+  ['robin-summeretto', 'Robin Summeretto', 5, 'Wind', 'Amplifier', 'T0', 'E0 • Advance, Buff, Energy'],
+  ['trailblazer-elation', 'Trailblazer • Elation', 5, 'Lightning', 'Amplifier', 'T0', 'E6 • Buff, SP-Friendly'],
   ['yao-guang', 'Yao Guang', 5, 'Physical', 'Amplifier', 'T0', 'E0 • SP-Friendly'],
   ['hyacine', 'Hyacine', 5, 'Wind', 'Sustain', 'T0', 'E0 • Buff, SP-Unfriendly'],
-  ['pearl', 'Pearl', 5, 'Imaginary', 'Sustain', 'T0', 'E0 • Advance, Buff, SP-Friendly'],
+  ['pearl', 'Pearl', 5, 'Ice', 'Sustain', 'T0', 'E0 • Advance, Buff, SP-Friendly'],
 
   // T0.5 — APEX CHARACTERS
   ['archer', 'Archer', 5, 'Quantum', 'DPS', 'T0.5', 'E0 • SP-Unfriendly'],
@@ -139,13 +162,13 @@ const HSR_TIER_ROWS: CompactHsrRow[] = [
   ['firefly', 'Firefly', 5, 'Fire', 'DPS', 'T0.5', 'E0 • Advance, Break'],
   ['march-7th-evernight', 'March 7th • Evernight', 5, 'Ice', 'DPS', 'T0.5', 'E0 • Buff, SP-Friendly'],
   ['saber', 'Saber', 5, 'Wind', 'DPS', 'T0.5', 'E0 • Advance'],
-  ['trailblazer-remembrance', 'Trailblazer • Remembrance', 5, 'Ice', 'DPS', 'T0.5', 'E6'],
-  ['gilgamesh', 'Gilgamesh', 5, 'Imaginary', 'Sub-DPS', 'T0.5', 'E0 • Energy, Buff'],
-  ['rin-tohsaka', 'Rin Tohsaka', 5, 'Fire', 'Sub-DPS', 'T0.5', 'E0 • Buff, SP-Friendly'],
-  ['astra-yao', 'Astra Yao', 5, 'Imaginary', 'Amplifier', 'T0.5', 'E0 • NEW, Buff, SP-Friendly'],
+  ['gilgamesh', 'Gilgamesh', 5, 'Lightning', 'Sub-DPS', 'T0.5', 'E0 • Energy, Buff'],
+  ['rin-tohsaka', 'Rin Tohsaka', 5, 'Quantum', 'Sub-DPS', 'T0.5', 'E0 • Buff, SP-Friendly'],
+  ['astra-yao', 'Astra Yao', 5, 'Quantum', 'Amplifier', 'T0.5', 'E0 • NEW, Buff, SP-Friendly'],
   ['cyrene', 'Cyrene', 5, 'Ice', 'Amplifier', 'T0.5', 'E0 • Energy, Buff'],
   ['sparkle', 'Sparkle', 5, 'Quantum', 'Amplifier', 'T0.5', 'E0 • Advance, Buff, SP-Friendly'],
   ['the-dahlia', 'The Dahlia', 5, 'Fire', 'Amplifier', 'T0.5', 'E0 • Break, Buff, SP-Friendly'],
+  ['trailblazer-remembrance', 'Trailblazer • Remembrance', 5, 'Ice', 'Amplifier', 'T0.5', 'E6 • Advance, Buff'],
   ['tribbie', 'Tribbie', 5, 'Quantum', 'Amplifier', 'T0.5', 'E0 • Buff'],
   ['welt', 'Welt', 5, 'Imaginary', 'Amplifier', 'T0.5', 'E0 • Debuff, Delay'],
   ['dan-heng-permansor-terrae', 'Dan Heng • Permansor Terrae', 5, 'Physical', 'Sustain', 'T0.5', 'E0 • Buff, SP-Friendly'],
@@ -172,7 +195,7 @@ const HSR_TIER_ROWS: CompactHsrRow[] = [
   ['mydei', 'Mydei', 5, 'Imaginary', 'DPS', 'T1.5', 'E0 • SP-Friendly'],
   ['seele', 'Seele', 5, 'Quantum', 'DPS', 'T1.5', 'E0 • Advance'],
   ['the-herta', 'The Herta', 5, 'Ice', 'DPS', 'T1.5', 'E0 • Advance, Buff'],
-  ['march-7th-hunt', 'March 7th • Hunt', 4, 'Imaginary', 'Sub-DPS', 'T1.5', 'E6 • Advance, Break, Buff'],
+  ['march-7th-hunt', 'March 7th • The Hunt', 4, 'Imaginary', 'Sub-DPS', 'T1.5', 'E6 • Advance, Break, Buff'],
   ['cipher', 'Cipher', 5, 'Quantum', 'Amplifier', 'T1.5', 'E0 • Debuff, SP-Friendly'],
   ['robin', 'Robin', 5, 'Physical', 'Amplifier', 'T1.5', 'E0 • Advance, Buff'],
   ['silver-wolf', 'Silver Wolf', 5, 'Quantum', 'Amplifier', 'T1.5', 'E0 • Debuff'],
@@ -200,6 +223,7 @@ const HSR_TIER_ROWS: CompactHsrRow[] = [
   // T4 — OFF-META CHARACTERS
   ['clara', 'Clara', 5, 'Physical', 'DPS', 'T4', 'E0'],
   ['himeko', 'Himeko', 5, 'Fire', 'DPS', 'T4', 'E0'],
+  ['argenti', 'Argenti', 5, 'Physical', 'Sub-DPS', 'T4', 'E0'],
   ['moze', 'Moze', 4, 'Lightning', 'Sub-DPS', 'T4', 'E6 • Debuff'],
   ['serval', 'Serval', 4, 'Lightning', 'Sub-DPS', 'T4', 'E6 • DoT'],
   ['jiaoqiu', 'Jiaoqiu', 5, 'Fire', 'Amplifier', 'T4', 'E0 • Debuff, DoT'],
@@ -207,7 +231,6 @@ const HSR_TIER_ROWS: CompactHsrRow[] = [
   ['gepard', 'Gepard', 5, 'Ice', 'Sustain', 'T4', 'E0'],
 
   // T5 — THE FORGOTTEN ONES
-  ['argenti', 'Argenti', 5, 'Physical', 'DPS', 'T5', 'E0'],
   ['arlan', 'Arlan', 4, 'Lightning', 'DPS', 'T5', 'E6'],
   ['dan-heng', 'Dan Heng', 4, 'Wind', 'DPS', 'T5', 'E6 • Advance, Debuff'],
   ['dr-ratio', 'Dr. Ratio', 5, 'Imaginary', 'DPS', 'T5', 'E0 • Debuff'],
@@ -230,18 +253,24 @@ const HSR_TIER_ROWS: CompactHsrRow[] = [
 ];
 
 export const HSR_STARTER_CHARACTERS: MetaCharacterEntry[] = HSR_TIER_ROWS.map(
-  ([id, name, rarity, element, role, tier, tierNote]) => ({
-    id,
-    name,
-    rarity,
-    element,
-    role,
-    tier,
-    tierNote,
-    prydwenSlug: id,
-    imageUrl: `https://cdn.prydwen.gg/images/honkai-star-rail/characters/${id}_card.webp`,
-    build: HSR_CURATED_BUILDS[id] ?? EMPTY_BUILD,
-  })
+  ([id, name, rarity, element, role, tier, tierNote]) => {
+    const imgSlug = HSR_IMAGE_SLUG_OVERRIDES[id] ?? id;
+    return {
+      id,
+      name,
+      rarity,
+      element,
+      role,
+      tier,
+      tierNote,
+      ...(HSR_SECONDARY_ROLES[id]
+        ? { secondaryRoles: HSR_SECONDARY_ROLES[id] }
+        : {}),
+      prydwenSlug: imgSlug,
+      imageUrl: `https://cdn.prydwen.gg/images/honkai-star-rail/characters/${imgSlug}_card.webp`,
+      build: HSR_CURATED_BUILDS[id] ?? EMPTY_BUILD,
+    };
+  }
 );
 
 export const HSR_STARTER_TEAMS: MetaTeamEntry[] = [

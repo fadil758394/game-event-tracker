@@ -112,11 +112,20 @@ export function usePatchOverrides(canSyncCloud: boolean): UsePatchOverridesResul
             return;
           }
           const livestreamMs = toMs(data.livestreamAt);
+          const nextVersion =
+            typeof data.nextVersion === 'string' && data.nextVersion.trim()
+              ? data.nextVersion.trim().slice(0, 16)
+              : null;
+          const nextReleaseMs = toMs(data.nextReleaseAt);
+          const phase2StartMs = toMs(data.phase2StartAt);
           next[gameId] = {
             anchorVersion: anchorVersion.slice(0, 16),
             anchorReleaseMs,
             cycleDays: Math.round(cycleDays),
             ...(livestreamMs !== null ? { livestreamMs } : {}),
+            ...(nextVersion !== null ? { nextVersion } : {}),
+            ...(nextReleaseMs !== null ? { nextReleaseMs } : {}),
+            ...(phase2StartMs !== null ? { phase2StartMs } : {}),
           };
         });
         setCloudOverrides(next);
@@ -148,6 +157,21 @@ export function usePatchOverrides(canSyncCloud: boolean): UsePatchOverridesResul
 
   const saveOverride = useCallback(
     async (gameId: GameId, override: PatchCycleOverride) => {
+      const cleanedNextVersion =
+        typeof override.nextVersion === 'string' && override.nextVersion.trim()
+          ? override.nextVersion.trim().slice(0, 16)
+          : null;
+      const cleanedNextReleaseMs =
+        typeof override.nextReleaseMs === 'number' &&
+        Number.isFinite(override.nextReleaseMs)
+          ? override.nextReleaseMs
+          : null;
+      const cleanedPhase2StartMs =
+        typeof override.phase2StartMs === 'number' &&
+        Number.isFinite(override.phase2StartMs)
+          ? override.phase2StartMs
+          : null;
+
       const cleaned: PatchCycleOverride = {
         anchorVersion: override.anchorVersion.trim().slice(0, 16),
         anchorReleaseMs: override.anchorReleaseMs,
@@ -155,6 +179,13 @@ export function usePatchOverrides(canSyncCloud: boolean): UsePatchOverridesResul
         ...(typeof override.livestreamMs === 'number' &&
         Number.isFinite(override.livestreamMs)
           ? { livestreamMs: override.livestreamMs }
+          : {}),
+        ...(cleanedNextVersion !== null ? { nextVersion: cleanedNextVersion } : {}),
+        ...(cleanedNextReleaseMs !== null
+          ? { nextReleaseMs: cleanedNextReleaseMs }
+          : {}),
+        ...(cleanedPhase2StartMs !== null
+          ? { phase2StartMs: cleanedPhase2StartMs }
           : {}),
       };
 
@@ -168,6 +199,15 @@ export function usePatchOverrides(canSyncCloud: boolean): UsePatchOverridesResul
           livestreamAt:
             typeof cleaned.livestreamMs === 'number'
               ? Timestamp.fromMillis(cleaned.livestreamMs)
+              : null,
+          nextVersion: cleanedNextVersion,
+          nextReleaseAt:
+            cleanedNextReleaseMs !== null
+              ? Timestamp.fromMillis(cleanedNextReleaseMs)
+              : null,
+          phase2StartAt:
+            cleanedPhase2StartMs !== null
+              ? Timestamp.fromMillis(cleanedPhase2StartMs)
               : null,
           updatedAt: Timestamp.now(),
         });

@@ -49,6 +49,9 @@ export function PatchCyclePanel({
   const [editingGameId, setEditingGameId] = useState<GameId | null>(null);
   const [versionInput, setVersionInput] = useState('');
   const [releaseInput, setReleaseInput] = useState('');
+  const [nextVersionInput, setNextVersionInput] = useState('');
+  const [nextReleaseInput, setNextReleaseInput] = useState('');
+  const [phase2StartInput, setPhase2StartInput] = useState('');
   const [livestreamInput, setLivestreamInput] = useState('');
   const [cycleDaysInput, setCycleDaysInput] = useState('42');
 
@@ -64,6 +67,17 @@ export function PatchCyclePanel({
     setEditingGameId(gameId);
     setVersionInput(st.currentVersion);
     setReleaseInput(toWibDateTimeInput(st.currentReleaseMs));
+    setNextVersionInput(existingOv?.nextVersion ?? st.nextVersion);
+    setNextReleaseInput(
+      typeof existingOv?.nextReleaseMs === 'number'
+        ? toWibDateTimeInput(existingOv.nextReleaseMs)
+        : toWibDateTimeInput(st.nextReleaseMs)
+    );
+    setPhase2StartInput(
+      typeof existingOv?.phase2StartMs === 'number'
+        ? toWibDateTimeInput(existingOv.phase2StartMs)
+        : ''
+    );
     setLivestreamInput(
       typeof existingOv?.livestreamMs === 'number'
         ? toWibDateTimeInput(existingOv.livestreamMs)
@@ -84,6 +98,17 @@ export function PatchCyclePanel({
       ? fromWibDateTimeInput(trimmedLivestream)
       : null;
 
+    const trimmedNextVersion = nextVersionInput.trim();
+    const trimmedNextRelease = nextReleaseInput.trim();
+    const parsedNextReleaseMs = trimmedNextRelease
+      ? fromWibDateTimeInput(trimmedNextRelease)
+      : null;
+
+    const trimmedPhase2Start = phase2StartInput.trim();
+    const parsedPhase2StartMs = trimmedPhase2Start
+      ? fromWibDateTimeInput(trimmedPhase2Start)
+      : null;
+
     void onSaveOverride(editingGameId, {
       anchorVersion: versionInput.trim().slice(0, 16),
       anchorReleaseMs: parsedMs,
@@ -91,6 +116,19 @@ export function PatchCyclePanel({
       livestreamMs:
         parsedLivestreamMs !== null && Number.isFinite(parsedLivestreamMs)
           ? parsedLivestreamMs
+          : null,
+      nextVersion: trimmedNextVersion ? trimmedNextVersion.slice(0, 16) : null,
+      nextReleaseMs:
+        parsedNextReleaseMs !== null &&
+        Number.isFinite(parsedNextReleaseMs) &&
+        parsedNextReleaseMs > parsedMs
+          ? parsedNextReleaseMs
+          : null,
+      phase2StartMs:
+        parsedPhase2StartMs !== null &&
+        Number.isFinite(parsedPhase2StartMs) &&
+        parsedPhase2StartMs > parsedMs
+          ? parsedPhase2StartMs
           : null,
     });
     setEditingGameId(null);
@@ -246,7 +284,7 @@ export function PatchCyclePanel({
                           type="text"
                           value={versionInput}
                           onChange={(e) => setVersionInput(e.target.value)}
-                          placeholder="5.5"
+                          placeholder="1.0"
                           className="w-full rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500/60"
                         />
                       </div>
@@ -275,9 +313,45 @@ export function PatchCyclePanel({
                         className="w-full rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500/60"
                       />
                     </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-[10px] text-slate-400">
+                          Next Patch / Versi Berikutnya
+                        </label>
+                        <input
+                          type="text"
+                          value={nextVersionInput}
+                          onChange={(e) => setNextVersionInput(e.target.value)}
+                          placeholder={st.nextVersion}
+                          className="w-full rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500/60"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] text-slate-400">
+                          Mulai Phase 2 (WIB — opsional)
+                        </label>
+                        <input
+                          type="datetime-local"
+                          value={phase2StartInput}
+                          onChange={(e) => setPhase2StartInput(e.target.value)}
+                          className="w-full rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500/60"
+                        />
+                      </div>
+                    </div>
                     <div>
                       <label className="mb-1 block text-[10px] text-slate-400">
-                        Jadwal Livestream v{st.nextVersion} (WIB — opsional)
+                        Mulai Next Patch v{nextVersionInput.trim() || st.nextVersion} (WIB — opsional)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={nextReleaseInput}
+                        onChange={(e) => setNextReleaseInput(e.target.value)}
+                        className="w-full rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500/60"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] text-slate-400">
+                        Jadwal Livestream v{nextVersionInput.trim() || st.nextVersion} (WIB — opsional)
                       </label>
                       <input
                         type="datetime-local"
@@ -338,7 +412,7 @@ export function PatchCyclePanel({
                         <Rocket className="h-3 w-3 text-sky-400" />
                         <span>
                           {st.currentPhase === 1
-                            ? 'Phase 2 / Patch'
+                            ? `Phase 2 / v${st.nextVersion}`
                             : `Rilis v${st.nextVersion}`}
                         </span>
                       </div>
@@ -351,7 +425,7 @@ export function PatchCyclePanel({
                       </p>
                       <p className="mt-0.5 truncate text-[10px] text-slate-500">
                         {st.currentPhase === 1
-                          ? `P2: ${phase2Cd.label}`
+                          ? `P2: ${phase2Cd.label} (${formatWibShortDate(st.phase2StartMs)})`
                           : `${formatWibShortDate(st.nextReleaseMs)} WIB`}
                       </p>
                     </div>
