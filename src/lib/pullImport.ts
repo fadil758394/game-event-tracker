@@ -26,6 +26,9 @@ const HSR_STANDARD_FIVE_STARS = new Set([
   'clara',
   'yanqing',
   'bailu',
+  'seele',
+  'blade',
+  'fu xuan',
 ]);
 
 const VALID_GAME_IDS = new Set<GameId>([

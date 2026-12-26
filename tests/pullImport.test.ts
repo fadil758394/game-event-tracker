@@ -201,32 +201,38 @@ test('hsrWarp.ts: parseHsrWarpUrl validates official host and rejects SSRF URLs'
   );
 });
 
-test('hsrWarp.ts: normalizeHsrWarpRecords computes chronological pity, 50/50, and current pity', () => {
+test('hsrWarp.ts: normalizeHsrWarpRecords computes chronological pity, 50/50 (including Celestial Invitation), and 75/25 LC loss', () => {
   const res = normalizeHsrWarpRecords(
     {
       '11': [
         // HoYoverse returns newest first; normalizer must sort by ID ascending
         { id: '1006', uid: '800123456', name: 'Pela', rank_type: '4', time: '2026-03-02 10:05:00' },
-        { id: '1005', uid: '800123456', name: 'Acheron', rank_type: '5', time: '2026-03-02 10:04:00' },
+        { id: '1005', uid: '800123456', name: 'Pearl', rank_type: '5', time: '2026-03-02 10:04:00' },
         { id: '1004', uid: '800123456', name: 'Asta', rank_type: '4', time: '2026-03-02 10:03:00' },
-        { id: '1003', uid: '800123456', name: 'Yanqing', rank_type: '5', time: '2026-03-02 10:02:00' },
+        { id: '1003', uid: '800123456', name: 'Blade', rank_type: '5', time: '2026-03-02 10:02:00' },
         { id: '1002', uid: '800123456', name: 'Dan Heng', rank_type: '4', time: '2026-03-02 10:01:00' },
         { id: '1001', uid: '800123456', name: 'March 7th', rank_type: '4', time: '2026-03-02 10:00:00' },
+      ],
+      '12': [
+        { id: '2002', uid: '800123456', name: 'Colors for Tomorrow', rank_type: '5', time: '2026-03-03 10:02:00' },
+        { id: '2001', uid: '800123456', name: 'Moment of Victory', rank_type: '5', time: '2026-03-03 10:01:00' },
       ],
     },
     'prod_official_asia'
   );
 
   assert.equal(res.uid, '800123456');
-  assert.equal(res.totalPullsScanned, 6);
+  assert.equal(res.totalPullsScanned, 8);
   assert.equal(res.currentPityByBanner.character, 1);
-  assert.equal(res.entries.length, 2);
+  assert.equal(res.entries.length, 4);
 
   const byName = new Map(res.entries.map((e) => [e.itemName, e]));
-  assert.equal(byName.get('Yanqing')?.pity, 3);
-  assert.equal(byName.get('Yanqing')?.result, 'lost');
-  assert.equal(byName.get('Acheron')?.pity, 2);
-  assert.equal(byName.get('Acheron')?.result, 'guaranteed');
+  assert.equal(byName.get('Blade')?.pity, 3);
+  assert.equal(byName.get('Blade')?.result, 'lost');
+  assert.equal(byName.get('Pearl')?.pity, 2);
+  assert.equal(byName.get('Pearl')?.result, 'guaranteed');
+  assert.equal(byName.get('Moment of Victory')?.result, 'lost');
+  assert.equal(byName.get('Colors for Tomorrow')?.result, 'guaranteed');
 });
 
 test('pullExcelImport.ts: parses Paimon.moe .xlsx workbook across Character, Weapon, and Standard sheets', () => {

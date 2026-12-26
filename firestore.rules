@@ -159,7 +159,7 @@ rules_version = '2';
 // Access:
 //   - read: owner only
 //   - create: owner only; `pullId` 1..128 chars, strict 9-field schema
-//   - update: denied (immutable once logged; delete and re-add if needed)
+//   - update: owner only; full validated update preserving immutable `createdAt`
 //   - delete: owner only
 // Fields (9 required; no extraneous fields allowed):
 //   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
@@ -169,7 +169,7 @@ rules_version = '2';
 //   - result: string (required, enum: 'won' | 'lost' | 'guaranteed' | 'standard')
 //   - pulledAt: timestamp (required, UTC)
 //   - notes: string (required, 0..300 chars)
-//   - createdAt: timestamp (required, UTC)
+//   - createdAt: timestamp (required, UTC, immutable on update)
 //   - updatedAt: timestamp (required, UTC)
 //
 // Collection: patch_overrides
@@ -894,10 +894,9 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
-    // Pull history collection: single-owner read/create/delete.
-    // Entries are immutable once logged; delete and re-add if needed.
+    // Pull history collection: single-owner CRUD.
     // Supports: onSnapshot(orderBy('pulledAt', 'desc')), addEntry,
-    // and deleteEntry.
+    // updateEntry, and deleteEntry.
     match /pull_history/{pullId} {
       allow read: if isOwner();
 
@@ -906,7 +905,9 @@ service cloud.firestore {
         pullId.size() <= 128 &&
         isValidPullHistoryEntry(request.resource.data);
 
-      allow update: if false;
+      allow update: if isOwner() &&
+        isValidPullHistoryEntry(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
 
       allow delete: if isOwner();
     }

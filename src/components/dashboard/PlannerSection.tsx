@@ -50,6 +50,10 @@ interface PlannerSectionProps {
   pullHistoryError: string | null;
   pullItemIconMap?: PullItemIconMap;
   onAddPullEntry: (values: PullHistoryFormValues) => Promise<void>;
+  onUpdatePullEntry: (
+    id: string,
+    values: PullHistoryFormValues
+  ) => Promise<void>;
   onImportPullEntries: (items: PullHistoryFormValues[]) => Promise<number>;
   onDeletePullEntry: (id: string) => Promise<void>;
 }
@@ -78,6 +82,7 @@ export function PlannerSection({
   pullHistoryError,
   pullItemIconMap,
   onAddPullEntry,
+  onUpdatePullEntry,
   onImportPullEntries,
   onDeletePullEntry,
 }: PlannerSectionProps) {
@@ -128,6 +133,7 @@ export function PlannerSection({
           error={pullHistoryError}
           itemIconMap={pullItemIconMap}
           onAddEntry={onAddPullEntry}
+          onUpdateEntry={onUpdatePullEntry}
           onImportEntries={onImportPullEntries}
           onDeleteEntry={onDeletePullEntry}
         />

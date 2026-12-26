@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   FileUp,
+  Pencil,
   Plus,
   RefreshCw,
   Sparkles,
@@ -45,6 +46,7 @@ interface PullHistoryPanelProps {
   error: string | null;
   itemIconMap?: PullItemIconMap;
   onAddEntry: (values: PullHistoryFormValues) => Promise<void>;
+  onUpdateEntry?: (id: string, values: PullHistoryFormValues) => Promise<void>;
   onImportEntries?: (items: PullHistoryFormValues[]) => Promise<number>;
   onDeleteEntry: (id: string) => Promise<void>;
 }
@@ -164,6 +166,7 @@ export function PullHistoryPanel({
   error,
   itemIconMap,
   onAddEntry,
+  onUpdateEntry,
   onImportEntries,
   onDeleteEntry,
 }: PullHistoryPanelProps) {
@@ -174,6 +177,7 @@ export function PullHistoryPanel({
     'all' | PullBannerType
   >('all');
   const [formOpen, setFormOpen] = useState(false);
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [showAllEntries, setShowAllEntries] = useState(false);
   const [hsrSyncOpen, setHsrSyncOpen] = useState(false);
@@ -292,15 +296,39 @@ export function PullHistoryPanel({
   const openForm = () => {
     setImportOpen(false);
     setHsrSyncOpen(false);
+    setEditingEntryId(null);
     setGameId(effectiveGame);
     setBannerType(activeBannerFilter === 'all' ? 'character' : activeBannerFilter);
+    setItemName('');
+    setPity('76');
+    setResult(activeBannerFilter === 'standard' ? 'standard' : 'won');
     setPulledAtInput(now > 0 ? toWibDateTimeInput(now) : '');
+    setNotes('');
     setFormError(null);
     setFormOpen(true);
   };
 
+  const openEditForm = (entry: PullHistoryEntry) => {
+    setImportOpen(false);
+    setHsrSyncOpen(false);
+    setEditingEntryId(entry.id);
+    setGameId(entry.gameId);
+    setBannerType(entry.bannerType);
+    setItemName(entry.itemName);
+    setPity(String(entry.pity));
+    setResult(entry.result);
+    setPulledAtInput(toWibDateTimeInput(entry.pulledAt));
+    setNotes(entry.notes ?? '');
+    setFormError(null);
+    setFormOpen(true);
+    document
+      .getElementById('pull-history-form')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
   const openImport = () => {
     setFormOpen(false);
+    setEditingEntryId(null);
     setHsrSyncOpen(false);
     setImportGameId(effectiveGame);
     setImportMessage(null);
@@ -309,6 +337,7 @@ export function PullHistoryPanel({
 
   const openHsrSync = () => {
     setFormOpen(false);
+    setEditingEntryId(null);
     setImportOpen(false);
     setActiveGame('hsr');
     setHsrSyncError(null);
@@ -473,7 +502,7 @@ export function PullHistoryPanel({
 
     try {
       setSubmitting(true);
-      await onAddEntry({
+      const payload: PullHistoryFormValues = {
         gameId,
         bannerType,
         itemName: itemName.trim(),
@@ -481,8 +510,14 @@ export function PullHistoryPanel({
         result,
         pulledAt,
         notes: notes.trim(),
-      });
+      };
+      if (editingEntryId && onUpdateEntry) {
+        await onUpdateEntry(editingEntryId, payload);
+      } else {
+        await onAddEntry(payload);
+      }
       setActiveGame(gameId);
+      setEditingEntryId(null);
       setItemName('');
       setNotes('');
       setFormOpen(false);
@@ -1132,12 +1167,32 @@ export function PullHistoryPanel({
         </div>
       )}
 
-      {/* Manual Entry Form */}
+      {/* Manual Entry / Edit Form */}
       {formOpen && (
         <form
+          id="pull-history-form"
           onSubmit={handleSubmit}
-          className="mb-4 space-y-3 rounded-xl border border-slate-800 bg-[#0c1018] p-3.5"
+          className={`mb-4 space-y-3 rounded-xl border bg-[#0c1018] p-3.5 ${
+            editingEntryId ? 'border-amber-400/50' : 'border-slate-800'
+          }`}
         >
+          {editingEntryId && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
+              <span>
+                Mode Edit Pull B5 — ubah nama, pity, banner, status 50/50, tanggal, atau catatan
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingEntryId(null);
+                  setFormOpen(false);
+                }}
+                className="rounded px-2 py-0.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
+              >
+                Batal
+              </button>
+            </div>
+          )}
           {formError && (
             <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-200">
               {formError}
@@ -1252,13 +1307,29 @@ export function PullHistoryPanel({
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {editingEntryId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingEntryId(null);
+                  setFormOpen(false);
+                }}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+              >
+                Batal
+              </button>
+            )}
             <button
               type="submit"
               disabled={submitting}
               className="rounded-lg bg-yellow-400 px-4 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-yellow-300 disabled:opacity-50"
             >
-              {submitting ? 'Menyimpan...' : 'Simpan Pull B5'}
+              {submitting
+                ? 'Menyimpan...'
+                : editingEntryId
+                  ? 'Simpan Perubahan'
+                  : 'Simpan Pull B5'}
             </button>
           </div>
         </form>
@@ -1325,16 +1396,28 @@ export function PullHistoryPanel({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <span
                       className={`rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold ${pityColor}`}
                     >
                       Pity {entry.pity}
                     </span>
+                    {onUpdateEntry && (
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(entry)}
+                        aria-label={`Edit pull ${entry.itemName}`}
+                        title="Edit data pull ini"
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-sky-500/15 hover:text-sky-300"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void onDeleteEntry(entry.id)}
                       aria-label={`Hapus pull ${entry.itemName}`}
+                      title="Hapus data pull ini"
                       className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

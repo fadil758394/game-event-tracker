@@ -10,6 +10,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { OperationType, db, logFirestoreError } from '@/lib/firebase';
@@ -35,6 +36,7 @@ export interface UsePullHistoryResult {
   entries: PullHistoryEntry[];
   error: string | null;
   addEntry: (values: PullHistoryFormValues) => Promise<void>;
+  updateEntry: (id: string, values: PullHistoryFormValues) => Promise<void>;
   addEntriesBatch: (items: PullHistoryFormValues[]) => Promise<number>;
   deleteEntry: (id: string) => Promise<void>;
   replaceAllLocal: (items: PullHistoryEntry[]) => void;
@@ -228,6 +230,56 @@ export function usePullHistory(canSyncCloud: boolean): UsePullHistoryResult {
     [entries, mode, persistLocal]
   );
 
+  const updateEntry = useCallback(
+    async (id: string, values: PullHistoryFormValues) => {
+      const now = Date.now();
+      const itemName = values.itemName.trim().slice(0, 100);
+      if (!itemName) {
+        throw new Error('Nama karakter/senjata B5 wajib diisi.');
+      }
+      const pity = Math.max(1, Math.min(200, Math.floor(values.pity)));
+      const notes = (values.notes?.trim() ?? '').slice(0, 300);
+
+      if (mode === 'firestore' && db) {
+        try {
+          await updateDoc(doc(db, 'pull_history', id), {
+            gameId: values.gameId,
+            bannerType: values.bannerType,
+            itemName,
+            pity,
+            result: values.result,
+            pulledAt: Timestamp.fromMillis(values.pulledAt),
+            notes,
+            updatedAt: Timestamp.fromMillis(now),
+          });
+        } catch (err) {
+          logFirestoreError(err, OperationType.UPDATE, `pull_history/${id}`);
+          throw err;
+        }
+        return;
+      }
+
+      persistLocal(
+        entries.map((entry) =>
+          entry.id === id
+            ? {
+                ...entry,
+                gameId: values.gameId,
+                bannerType: values.bannerType,
+                itemName,
+                pity,
+                result: values.result,
+                pulledAt: values.pulledAt,
+                notes,
+                updatedAt: now,
+              }
+            : entry
+        )
+      );
+    },
+    [entries, mode, persistLocal]
+  );
+
   const deleteEntry = useCallback(
     async (id: string) => {
       if (mode === 'firestore' && db) {
@@ -248,6 +300,7 @@ export function usePullHistory(canSyncCloud: boolean): UsePullHistoryResult {
     entries,
     error,
     addEntry,
+    updateEntry,
     addEntriesBatch,
     deleteEntry,
     replaceAllLocal: persistLocal,

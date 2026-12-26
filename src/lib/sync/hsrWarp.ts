@@ -23,7 +23,8 @@ export const HSR_BANNER_CONFIGS: Array<{
   { gachaType: '1', bannerType: 'standard', label: 'Stellar Warp (Standard)' },
 ];
 
-const HSR_STANDARD_FIVE_STARS = new Set([
+const HSR_LOSS_POOL_FIVE_STARS = new Set([
+  // Standard 5-star characters
   'himeko',
   'welt',
   'bronya',
@@ -31,6 +32,20 @@ const HSR_STANDARD_FIVE_STARS = new Set([
   'clara',
   'yanqing',
   'bailu',
+  // Celestial Invitation 50/50 loss pool
+  'seele',
+  'blade',
+  'fu xuan',
+]);
+
+const HSR_STANDARD_LIGHT_CONES = new Set([
+  'night on the milky way',
+  'in the name of the world',
+  "but the battle isn't over",
+  'moment of victory',
+  'something irreplaceable',
+  'sleep like the dead',
+  'time waits for no one',
 ]);
 
 /**
@@ -216,10 +231,19 @@ export function normalizeHsrWarpRecords(
       if (cfg.bannerType === 'standard') {
         result = 'standard';
       } else if (cfg.bannerType === 'weapon') {
-        result = 'won';
+        const isStdLc = HSR_STANDARD_LIGHT_CONES.has(itemName.toLowerCase());
+        if (isStdLc) {
+          result = 'lost';
+          nextGuaranteed = true;
+        } else if (nextGuaranteed) {
+          result = 'guaranteed';
+          nextGuaranteed = false;
+        } else {
+          result = 'won';
+        }
       } else {
-        const isStd = HSR_STANDARD_FIVE_STARS.has(itemName.toLowerCase());
-        if (isStd) {
+        const isLossPool = HSR_LOSS_POOL_FIVE_STARS.has(itemName.toLowerCase());
+        if (isLossPool) {
           result = 'lost';
           nextGuaranteed = true;
         } else if (nextGuaranteed) {

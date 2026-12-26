@@ -35,6 +35,9 @@ const HSR_STANDARD_FIVE_STARS = new Set([
   'clara',
   'yanqing',
   'bailu',
+  'seele',
+  'blade',
+  'fu xuan',
 ]);
 
 function normalizeKey(value: unknown): string {

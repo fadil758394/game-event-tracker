@@ -294,6 +294,7 @@ export default function HomePage() {
     entries: pullHistory,
     error: pullHistoryError,
     addEntry: addPullEntry,
+    updateEntry: updatePullEntry,
     addEntriesBatch: addPullEntriesBatch,
     deleteEntry: deletePullEntry,
     replaceAllLocal: replaceLocalPullHistory,
@@ -1153,6 +1154,7 @@ export default function HomePage() {
                 pullHistoryError={pullHistoryError}
                 pullItemIconMap={pullItemIconMap}
                 onAddPullEntry={addPullEntry}
+                onUpdatePullEntry={updatePullEntry}
                 onImportPullEntries={addPullEntriesBatch}
                 onDeletePullEntry={deletePullEntry}
               />
