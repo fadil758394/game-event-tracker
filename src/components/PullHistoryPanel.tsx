@@ -51,10 +51,17 @@ const BANNER_LABELS: Record<PullBannerType, string> = {
 };
 
 const FORMAT_LABELS: Record<
-  'paimon_moe' | 'srs_json' | 'generic_json' | 'csv',
+  | 'paimon_moe'
+  | 'paimon_moe_xlsx'
+  | 'generic_xlsx'
+  | 'srs_json'
+  | 'generic_json'
+  | 'csv',
   string
 > = {
   paimon_moe: 'Paimon.moe JSON',
+  paimon_moe_xlsx: 'Paimon.moe Excel (.xlsx)',
+  generic_xlsx: 'Excel (.xlsx)',
   srs_json: 'Star Rail Station JSON',
   generic_json: 'JSON Umum',
   csv: 'CSV / TSV',
@@ -98,6 +105,7 @@ export function PullHistoryPanel({
 }: PullHistoryPanelProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [showAllEntries, setShowAllEntries] = useState(false);
   const [hsrSyncOpen, setHsrSyncOpen] = useState(false);
   const [hsrWarpUrl, setHsrWarpUrl] = useState('');
   const [hsrSyncing, setHsrSyncing] = useState(false);
@@ -111,6 +119,13 @@ export function PullHistoryPanel({
     selectedGames[0] ?? 'genshin'
   );
   const [importRawText, setImportRawText] = useState('');
+  const [excelParsed, setExcelParsed] = useState<{
+    fileName: string;
+    format: 'paimon_moe_xlsx' | 'generic_xlsx';
+    entries: PullHistoryFormValues[];
+    skippedCount: number;
+    warnings: string[];
+  } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState<{
     ok: boolean;
@@ -149,6 +164,17 @@ export function PullHistoryPanel({
   );
 
   const importPreview = useMemo(() => {
+    if (excelParsed) {
+      const dedup = deduplicatePullImports(excelParsed.entries, entries);
+      return {
+        format: excelParsed.format,
+        entries: excelParsed.entries,
+        skippedCount: excelParsed.skippedCount,
+        warnings: excelParsed.warnings,
+        unique: dedup.unique,
+        duplicateCount: dedup.duplicateCount,
+      };
+    }
     if (!importRawText.trim()) return null;
     const parsed = parsePullImport(
       importRawText,
@@ -161,7 +187,7 @@ export function PullHistoryPanel({
       unique: dedup.unique,
       duplicateCount: dedup.duplicateCount,
     };
-  }, [entries, importGameId, importRawText, now]);
+  }, [entries, excelParsed, importGameId, importRawText, now]);
 
   const openForm = () => {
     setImportOpen(false);
@@ -273,10 +299,29 @@ export function PullHistoryPanel({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setImportMessage(null);
     try {
-      const text = await file.text();
-      setImportRawText(text);
-      setImportMessage(null);
+      const lowerName = file.name.toLowerCase();
+      if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
+        const buffer = await file.arrayBuffer();
+        const { parsePullExcelWorkbook } = await import(
+          '@/lib/pullExcelImport'
+        );
+        const parsed = parsePullExcelWorkbook(
+          buffer,
+          importGameId,
+          now > 0 ? now : Date.now()
+        );
+        setImportRawText('');
+        setExcelParsed({
+          fileName: file.name,
+          ...parsed,
+        });
+      } else {
+        const text = await file.text();
+        setExcelParsed(null);
+        setImportRawText(text);
+      }
     } catch {
       setImportMessage({ ok: false, text: 'Gagal membaca file import.' });
     }
@@ -301,6 +346,7 @@ export function PullHistoryPanel({
         text: `Berhasil mengimpor ${savedCount} pull B5 (${importPreview.duplicateCount} duplikat dilewati).`,
       });
       setImportRawText('');
+      setExcelParsed(null);
     } catch (err) {
       setImportMessage({
         ok: false,
@@ -669,10 +715,10 @@ export function PullHistoryPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-xs font-semibold text-sky-200">
-                Import Pull History (Paimon.moe, Star Rail Station, JSON, atau CSV)
+                Import Pull History (Excel .xlsx Paimon.moe, JSON, atau CSV)
               </p>
               <p className="text-[11px] text-slate-400">
-                Otomatis menghitung pity, mendeteksi 50/50, dan melewati data duplikat.
+                Pilih file <strong>.xlsx</strong> langsung dari Paimon.moe atau tempel JSON/CSV — otomatis mendeteksi pity, 50/50, &amp; melewati duplikat.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -691,7 +737,7 @@ export function PullHistoryPanel({
               <input
                 ref={importFileRef}
                 type="file"
-                accept=".json,.csv,.tsv,.txt"
+                accept=".xlsx,.xls,.json,.csv,.tsv,.txt"
                 onChange={handleImportFile}
                 className="hidden"
               />
@@ -701,20 +747,36 @@ export function PullHistoryPanel({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
               >
                 <FileUp className="h-3.5 w-3.5 text-sky-300" />
-                Pilih File
+                Pilih File (.xlsx / .json / .csv)
               </button>
             </div>
           </div>
+
+          {excelParsed && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+              <span>
+                File Excel dimuat: <strong className="font-mono">{excelParsed.fileName}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setExcelParsed(null)}
+                className="rounded px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-500/20"
+              >
+                Hapus
+              </button>
+            </div>
+          )}
 
           <textarea
             rows={4}
             value={importRawText}
             onChange={(e) => {
+              setExcelParsed(null);
               setImportRawText(e.target.value);
               setImportMessage(null);
             }}
             placeholder={
-              'Tempel JSON Paimon.moe / Star Rail Station di sini, atau format CSV:\nFurina,76,character,won,2026-03-10\nAcheron,64,character,guaranteed,2026-04-02,hsr'
+              'Klik "Pilih File" di atas untuk upload Excel (.xlsx) Paimon.moe, atau tempel JSON/CSV di sini:\nFurina,76,character,won,2026-03-10\nAcheron,64,character,guaranteed,2026-04-02,hsr'
             }
             className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-[11px] text-slate-200 placeholder:text-slate-600 outline-none focus:border-sky-400/60"
           />
@@ -908,70 +970,87 @@ export function PullHistoryPanel({
         </div>
       ) : (
         <div className="space-y-2">
-          {visibleEntries.slice(0, 20).map((entry) => {
-            const game = GAMES[entry.gameId];
-            const resMeta = RESULT_BADGE[entry.result];
-            const pityColor =
-              entry.pity <= 40
-                ? 'text-emerald-300'
-                : entry.pity <= 75
-                  ? 'text-amber-300'
-                  : 'text-rose-300';
+          {(showAllEntries ? visibleEntries : visibleEntries.slice(0, 20)).map(
+            (entry) => {
+              const game = GAMES[entry.gameId];
+              const resMeta = RESULT_BADGE[entry.result];
+              const pityColor =
+                entry.pity <= 40
+                  ? 'text-emerald-300'
+                  : entry.pity <= 75
+                    ? 'text-amber-300'
+                    : 'text-rose-300';
 
-            return (
-              <div
-                key={entry.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-[#151a26] px-3.5 py-2.5"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
-                  >
-                    <span className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`} />
-                    {game.shortName}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-xs font-bold text-slate-100 sm:text-sm">
-                        {entry.itemName}
-                      </span>
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
-                        {BANNER_LABELS[entry.bannerType]}
-                      </span>
-                      <span
-                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${resMeta.cls}`}
-                      >
-                        {resMeta.label}
-                      </span>
-                    </div>
-                    <p
-                      className="mt-0.5 text-[11px] text-slate-400"
-                      suppressHydrationWarning
+              return (
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-[#151a26] px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
                     >
-                      {formatWibShortDate(entry.pulledAt)}
-                      {entry.notes ? ` • ${entry.notes}` : ''}
-                    </p>
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`}
+                      />
+                      {game.shortName}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-xs font-bold text-slate-100 sm:text-sm">
+                          {entry.itemName}
+                        </span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                          {BANNER_LABELS[entry.bannerType]}
+                        </span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${resMeta.cls}`}
+                        >
+                          {resMeta.label}
+                        </span>
+                      </div>
+                      <p
+                        className="mt-0.5 text-[11px] text-slate-400"
+                        suppressHydrationWarning
+                      >
+                        {formatWibShortDate(entry.pulledAt)}
+                        {entry.notes ? ` • ${entry.notes}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold ${pityColor}`}
+                    >
+                      Pity {entry.pity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteEntry(entry.id)}
+                      aria-label={`Hapus pull ${entry.itemName}`}
+                      className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold ${pityColor}`}
-                  >
-                    Pity {entry.pity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void onDeleteEntry(entry.id)}
-                    aria-label={`Hapus pull ${entry.itemName}`}
-                    className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+              );
+            }
+          )}
+          {visibleEntries.length > 20 && (
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                onClick={() => setShowAllEntries((v) => !v)}
+                className="rounded-lg border border-slate-800 bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
+              >
+                {showAllEntries
+                  ? 'Tampilkan 20 terbaru saja'
+                  : `Tampilkan semua (${visibleEntries.length} pull B5)`}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

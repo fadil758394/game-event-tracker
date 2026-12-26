@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as XLSX from 'xlsx';
 import {
   isPanelVisible,
   sanitizeHiddenPanels,
 } from '../src/lib/dashboardLayout';
+import { parsePullExcelWorkbook } from '../src/lib/pullExcelImport';
 import {
   deduplicatePullImports,
   parsePullImport,
@@ -226,4 +228,48 @@ test('hsrWarp.ts: normalizeHsrWarpRecords computes chronological pity, 50/50, an
   assert.equal(byName.get('Acheron')?.pity, 2);
   assert.equal(byName.get('Acheron')?.result, 'guaranteed');
 });
+
+test('pullExcelImport.ts: parses Paimon.moe .xlsx workbook across Character, Weapon, and Standard sheets', () => {
+  const wb = XLSX.utils.book_new();
+  const charSheet = XLSX.utils.aoa_to_sheet([
+    ['Type', 'Name', 'Time', '⭐', 'Pity', '#Roll', 'Group', 'Banner', 'Part', 'Guaranteed'],
+    ['Weapon', 'Slingshot', '2026-01-01 10:00:00', 3, 1, 1, 1, 'Test Banner', '', ''],
+    ['Character', 'Keqing', '2026-01-02 10:00:00', 5, 76, 76, 1, 'Test Banner', '', 'Lost 50/50'],
+    ['Character', 'Furina', '2026-02-01 12:00:00', 5, 42, 42, 1, 'Test Banner', '', 'Guaranteed'],
+  ]);
+  const weapSheet = XLSX.utils.aoa_to_sheet([
+    ['Type', 'Name', 'Time', '⭐', 'Pity', '#Roll', 'Group', 'Banner', 'Part', 'Guaranteed'],
+    ['Weapon', 'Staff of Homa', '2026-02-05 14:00:00', 5, 64, 64, 1, 'Epitome Invocation', '', 'Won 50/50'],
+  ]);
+  const stdSheet = XLSX.utils.aoa_to_sheet([
+    ['Type', 'Name', 'Time', '⭐', 'Pity', '#Roll', 'Group', 'Banner', 'Part'],
+    ['Weapon', 'Skyward Pride', '2026-01-05 08:00:00', 5, 12, 12, 1, 'Wanderlust Invocation', ''],
+  ]);
+  const infoSheet = XLSX.utils.aoa_to_sheet([
+    ['Paimon.moe Wish History Export', ''],
+    ['Version', 4],
+  ]);
+
+  XLSX.utils.book_append_sheet(wb, charSheet, 'Character Event');
+  XLSX.utils.book_append_sheet(wb, weapSheet, 'Weapon Event');
+  XLSX.utils.book_append_sheet(wb, stdSheet, 'Standard');
+  XLSX.utils.book_append_sheet(wb, infoSheet, 'Information');
+
+  const arrayBuf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  const parsed = parsePullExcelWorkbook(arrayBuf, 'hsr');
+
+  assert.equal(parsed.format, 'paimon_moe_xlsx');
+  assert.equal(parsed.entries.length, 4);
+  assert.ok(parsed.entries.every((e) => e.gameId === 'genshin'));
+
+  const byName = new Map(parsed.entries.map((e) => [e.itemName, e]));
+  assert.equal(byName.get('Keqing')?.result, 'lost');
+  assert.equal(byName.get('Keqing')?.pity, 76);
+  assert.equal(byName.get('Furina')?.result, 'guaranteed');
+  assert.equal(byName.get('Staff of Homa')?.bannerType, 'weapon');
+  assert.equal(byName.get('Staff of Homa')?.result, 'won');
+  assert.equal(byName.get('Skyward Pride')?.bannerType, 'standard');
+  assert.equal(byName.get('Skyward Pride')?.result, 'standard');
+});
+
 
