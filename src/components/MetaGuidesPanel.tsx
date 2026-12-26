@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -40,11 +40,18 @@ import {
 
 type MetaSubTab = 'tier_list' | 'teams' | 'builds';
 
+export interface MetaFocusRequest {
+  gameId: GameId;
+  query: string;
+  nonce: number;
+}
+
 interface MetaGuidesPanelProps {
   guides: Record<GameId, GameMetaGuide>;
   customGames: GameId[];
   selectedGames: GameId[];
   ownedCharacterNamesByGame: Record<GameId, string[]>;
+  focusRequest?: MetaFocusRequest | null;
   error: string | null;
   onUpsertCharacter: (
     gameId: GameId,
@@ -104,6 +111,7 @@ export function MetaGuidesPanel({
   customGames,
   selectedGames,
   ownedCharacterNamesByGame,
+  focusRequest,
   error,
   onUpsertCharacter,
   onDeleteCharacter,
@@ -118,6 +126,17 @@ export function MetaGuidesPanel({
   const [subTab, setSubTab] = useState<MetaSubTab>('tier_list');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const timer = setTimeout(() => {
+      setActiveGame(focusRequest.gameId);
+      setSubTab('tier_list');
+      setSearch(focusRequest.query);
+      setRoleFilter('all');
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [focusRequest]);
   const [onlyOwned, setOnlyOwned] = useState(false);
 
   const [charModal, setCharModal] = useState<{

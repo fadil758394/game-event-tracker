@@ -1,9 +1,21 @@
 'use client';
 
-import { FormEvent, useMemo, useState } from 'react';
-import { Plus, Star, Trash2, X } from 'lucide-react';
+import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  FileUp,
+  Plus,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { GAME_ORDER, GAMES } from '@/lib/games';
-import { calculatePullStats } from '@/lib/pullStats';
+import { deduplicatePullImports, parsePullImport } from '@/lib/pullImport';
+import {
+  calculatePityDistribution,
+  calculatePullStats,
+} from '@/lib/pullStats';
 import {
   formatWibShortDate,
   fromWibDateTimeInput,
@@ -23,6 +35,7 @@ interface PullHistoryPanelProps {
   now: number;
   error: string | null;
   onAddEntry: (values: PullHistoryFormValues) => Promise<void>;
+  onImportEntries?: (items: PullHistoryFormValues[]) => Promise<number>;
   onDeleteEntry: (id: string) => Promise<void>;
 }
 
@@ -30,6 +43,16 @@ const BANNER_LABELS: Record<PullBannerType, string> = {
   character: 'Karakter',
   weapon: 'Weapon / LC',
   standard: 'Standard',
+};
+
+const FORMAT_LABELS: Record<
+  'paimon_moe' | 'srs_json' | 'generic_json' | 'csv',
+  string
+> = {
+  paimon_moe: 'Paimon.moe JSON',
+  srs_json: 'Star Rail Station JSON',
+  generic_json: 'JSON Umum',
+  csv: 'CSV / TSV',
 };
 
 const RESULT_BADGE: Record<PullResultType, { label: string; cls: string }> = {
@@ -57,9 +80,22 @@ export function PullHistoryPanel({
   now,
   error,
   onAddEntry,
+  onImportEntries,
   onDeleteEntry,
 }: PullHistoryPanelProps) {
   const [formOpen, setFormOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importGameId, setImportGameId] = useState<GameId>(
+    selectedGames[0] ?? 'genshin'
+  );
+  const [importRawText, setImportRawText] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
+
   const [gameId, setGameId] = useState<GameId>(selectedGames[0] ?? 'genshin');
   const [bannerType, setBannerType] = useState<PullBannerType>('character');
   const [itemName, setItemName] = useState('');
@@ -80,11 +116,87 @@ export function PullHistoryPanel({
     [visibleEntries]
   );
 
+  const distribution = useMemo(
+    () => calculatePityDistribution(visibleEntries),
+    [visibleEntries]
+  );
+
+  const recentTrend = useMemo(
+    () => visibleEntries.slice(0, 12).reverse(),
+    [visibleEntries]
+  );
+
+  const importPreview = useMemo(() => {
+    if (!importRawText.trim()) return null;
+    const parsed = parsePullImport(
+      importRawText,
+      importGameId,
+      now > 0 ? now : 1_700_000_000_000
+    );
+    const dedup = deduplicatePullImports(parsed.entries, entries);
+    return {
+      ...parsed,
+      unique: dedup.unique,
+      duplicateCount: dedup.duplicateCount,
+    };
+  }, [entries, importGameId, importRawText, now]);
+
   const openForm = () => {
+    setImportOpen(false);
     setGameId(selectedGames[0] ?? 'genshin');
     setPulledAtInput(now > 0 ? toWibDateTimeInput(now) : '');
     setFormError(null);
     setFormOpen(true);
+  };
+
+  const openImport = () => {
+    setFormOpen(false);
+    setImportGameId(selectedGames[0] ?? 'genshin');
+    setImportMessage(null);
+    setImportOpen((v) => !v);
+  };
+
+  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setImportRawText(text);
+      setImportMessage(null);
+    } catch {
+      setImportMessage({ ok: false, text: 'Gagal membaca file import.' });
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!importPreview || importPreview.unique.length === 0) return;
+    setImporting(true);
+    setImportMessage(null);
+    try {
+      let savedCount = 0;
+      if (onImportEntries) {
+        savedCount = await onImportEntries(importPreview.unique);
+      } else {
+        for (const item of importPreview.unique) {
+          await onAddEntry(item);
+          savedCount += 1;
+        }
+      }
+      setImportMessage({
+        ok: true,
+        text: `Berhasil mengimpor ${savedCount} pull B5 (${importPreview.duplicateCount} duplikat dilewati).`,
+      });
+      setImportRawText('');
+    } catch (err) {
+      setImportMessage({
+        ok: false,
+        text:
+          err instanceof Error ? err.message : 'Gagal menyimpan hasil import.',
+      });
+    } finally {
+      setImporting(false);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -139,20 +251,36 @@ export function PullHistoryPanel({
               5-Star Pull History &amp; 50/50 Tracker
             </h2>
             <p className="text-xs text-slate-400">
-              Catat hasil gacha B5 untuk memantau rata-rata pity dan win-rate 50/50
+              Catat atau import dari Paimon.moe / Star Rail Station / CSV untuk memantau pity &amp; 50/50
             </p>
           </div>
         </div>
 
-        <button
-          id="btn-add-pull-history"
-          type="button"
-          onClick={() => (formOpen ? setFormOpen(false) : openForm())}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-yellow-500/20 px-3 py-1.5 text-xs font-semibold text-yellow-200 ring-1 ring-yellow-400/35 transition hover:bg-yellow-500/30"
-        >
-          {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          <span>{formOpen ? 'Tutup Form' : 'Catat Pull B5'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-import-pull-history"
+            type="button"
+            onClick={openImport}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20"
+          >
+            {importOpen ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <Upload className="h-3.5 w-3.5" />
+            )}
+            <span>{importOpen ? 'Tutup Import' : 'Import JSON/CSV'}</span>
+          </button>
+
+          <button
+            id="btn-add-pull-history"
+            type="button"
+            onClick={() => (formOpen ? setFormOpen(false) : openForm())}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-yellow-500/20 px-3 py-1.5 text-xs font-semibold text-yellow-200 ring-1 ring-yellow-400/35 transition hover:bg-yellow-500/30"
+          >
+            {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+            <span>{formOpen ? 'Tutup Form' : 'Catat Pull B5'}</span>
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -206,6 +334,209 @@ export function PullHistoryPanel({
           </p>
         </div>
       </div>
+
+      {/* Grafik Distribusi Pity & Tren 12 Pull Terakhir */}
+      {visibleEntries.length > 0 && (
+        <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div className="rounded-xl border border-slate-800/80 bg-[#0c1018] p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <BarChart3 className="h-3.5 w-3.5 text-amber-300" />
+                <span>Distribusi Pity</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-slate-400">
+                {distribution.characterAvgPity !== null && (
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5">
+                    Char avg: <strong className="text-slate-200">{distribution.characterAvgPity}</strong>
+                  </span>
+                )}
+                {distribution.weaponAvgPity !== null && (
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5">
+                    Weap avg: <strong className="text-slate-200">{distribution.weaponAvgPity}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="space-y-2">
+              {distribution.buckets.map((bucket) => (
+                <div key={bucket.id} className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300">
+                      {bucket.label}{' '}
+                      <span className="font-mono text-[10px] text-slate-500">
+                        ({bucket.rangeLabel})
+                      </span>
+                    </span>
+                    <span className="font-mono text-slate-400">
+                      {bucket.count} ({bucket.percent}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900">
+                    <div
+                      className={`h-full rounded-full transition-all ${bucket.barClass}`}
+                      style={{
+                        width: `${bucket.count > 0 ? Math.max(4, bucket.percent) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-800/80 bg-[#0c1018] p-3.5">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-200">
+                Tren {recentTrend.length} Pull B5 Terakhir
+              </span>
+              <span className="font-mono text-[10px] text-slate-500">
+                Kiri: lama → Kanan: baru
+              </span>
+            </div>
+            <div className="flex h-28 items-end gap-1.5 pt-2">
+              {recentTrend.map((entry) => {
+                const heightPct = Math.max(
+                  14,
+                  Math.min(100, Math.round((entry.pity / 90) * 100))
+                );
+                const barCls =
+                  entry.result === 'lost'
+                    ? 'bg-rose-400/85'
+                    : entry.pity <= 30
+                      ? 'bg-emerald-400/90'
+                      : entry.pity <= 75
+                        ? 'bg-amber-400/85'
+                        : 'bg-sky-400/85';
+                return (
+                  <div
+                    key={entry.id}
+                    className="group flex h-full flex-1 flex-col items-center justify-end gap-1"
+                    title={`${entry.itemName} (${GAMES[entry.gameId].shortName}) • Pity ${entry.pity} • ${RESULT_BADGE[entry.result].label}`}
+                  >
+                    <span className="font-mono text-[9px] font-bold text-slate-400 group-hover:text-slate-100">
+                      {entry.pity}
+                    </span>
+                    <div
+                      className={`w-full max-w-[26px] rounded-t-md transition-all group-hover:brightness-125 ${barCls}`}
+                      style={{ height: `${heightPct}%` }}
+                    />
+                    <span className="w-full truncate text-center text-[9px] text-slate-500">
+                      {entry.itemName.slice(0, 4)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Import Panel */}
+      {importOpen && (
+        <div className="mb-4 space-y-3 rounded-xl border border-sky-500/30 bg-[#0c1018] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-sky-200">
+                Import Pull History (Paimon.moe, Star Rail Station, JSON, atau CSV)
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Otomatis menghitung pity, mendeteksi 50/50, dan melewati data duplikat.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Game default untuk import"
+                value={importGameId}
+                onChange={(e) => setImportGameId(e.target.value as GameId)}
+                className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-400/60"
+              >
+                {GAME_ORDER.map((id) => (
+                  <option key={id} value={id}>
+                    Default: {GAMES[id].shortName}
+                  </option>
+                ))}
+              </select>
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".json,.csv,.tsv,.txt"
+                onChange={handleImportFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => importFileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              >
+                <FileUp className="h-3.5 w-3.5 text-sky-300" />
+                Pilih File
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            rows={4}
+            value={importRawText}
+            onChange={(e) => {
+              setImportRawText(e.target.value);
+              setImportMessage(null);
+            }}
+            placeholder={
+              'Tempel JSON Paimon.moe / Star Rail Station di sini, atau format CSV:\nFurina,76,character,won,2026-03-10\nAcheron,64,character,guaranteed,2026-04-02,hsr'
+            }
+            className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-[11px] text-slate-200 placeholder:text-slate-600 outline-none focus:border-sky-400/60"
+          />
+
+          {importPreview && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-slate-300">
+                <span className="rounded bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                  {FORMAT_LABELS[importPreview.format]}
+                </span>
+                <span>
+                  Terdeteksi <strong>{importPreview.entries.length}</strong> B5
+                </span>
+                <span className="text-emerald-300">
+                  • <strong>{importPreview.unique.length}</strong> baru
+                </span>
+                {importPreview.duplicateCount > 0 && (
+                  <span className="text-amber-300">
+                    • {importPreview.duplicateCount} duplikat dilewati
+                  </span>
+                )}
+                {importPreview.warnings.length > 0 && (
+                  <span className="text-rose-300">
+                    • {importPreview.warnings[0]}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={importing || importPreview.unique.length === 0}
+                onClick={handleConfirmImport}
+                className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-45"
+              >
+                {importing
+                  ? 'Mengimpor...'
+                  : `Simpan ${importPreview.unique.length} Pull Baru`}
+              </button>
+            </div>
+          )}
+
+          {importMessage && (
+            <p
+              className={`rounded-lg border px-2.5 py-1.5 text-xs ${
+                importMessage.ok
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+              }`}
+            >
+              {importMessage.text}
+            </p>
+          )}
+        </div>
+      )}
 
       {formOpen && (
         <form

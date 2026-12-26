@@ -10,28 +10,25 @@ import {
   LogIn,
   Newspaper,
   ShieldAlert,
+  SlidersHorizontal,
   Trophy,
   X,
 } from 'lucide-react';
 import { AccountConnectModal } from '@/components/AccountConnectModal';
-import { DailyResetPanel } from '@/components/DailyResetPanel';
-import { DailyStreakBar } from '@/components/DailyStreakBar';
-import { EndgameTrackerPanel } from '@/components/EndgameTrackerPanel';
+import { CommandPaletteModal } from '@/components/CommandPaletteModal';
+import { OverviewSection } from '@/components/dashboard/OverviewSection';
+import { PlannerSection } from '@/components/dashboard/PlannerSection';
 import { EventDetailModal } from '@/components/EventDetailModal';
 import { EventFormModal } from '@/components/EventFormModal';
 import { FilterBar } from '@/components/FilterBar';
-import { GachaPlannerPanel } from '@/components/GachaPlannerPanel';
-import { GameProfilePanel } from '@/components/GameProfilePanel';
 import { Header } from '@/components/Header';
 import { HiddenEventsModal } from '@/components/HiddenEventsModal';
-import { MetaGuidesPanel } from '@/components/MetaGuidesPanel';
+import {
+  MetaFocusRequest,
+  MetaGuidesPanel,
+} from '@/components/MetaGuidesPanel';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { PatchCyclePanel } from '@/components/PatchCyclePanel';
-import { PrefarmTrackerPanel } from '@/components/PrefarmTrackerPanel';
-import { PriorityPanel } from '@/components/PriorityPanel';
-import { PullHistoryPanel } from '@/components/PullHistoryPanel';
-import { QuickLinksBar } from '@/components/QuickLinksBar';
-import { RedeemCodesPanel } from '@/components/RedeemCodesPanel';
 import { ScraperStatusModal } from '@/components/ScraperStatusModal';
 import {
   AppBackupPayload,
@@ -42,6 +39,7 @@ import { TodayFocusStrip } from '@/components/TodayFocusStrip';
 import { XFeedPanel } from '@/components/XFeedPanel';
 import { useAuth } from '@/hooks/useAuth';
 import { useBrowserAlerts } from '@/hooks/useBrowserAlerts';
+import { useMinuteClock } from '@/hooks/useClock';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
 import { useDailyStreak } from '@/hooks/useDailyStreak';
 import { useDailySync } from '@/hooks/useDailySync';
@@ -57,18 +55,12 @@ import { usePrefarmPlans } from '@/hooks/usePrefarmPlans';
 import { usePullHistory } from '@/hooks/usePullHistory';
 import { useRedeemCodes } from '@/hooks/useRedeemCodes';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
+import { useUserPreferences } from '@/hooks/useUserPreferences';
+import { isPanelVisible } from '@/lib/dashboardLayout';
 import { ENDGAME_MODES, getEndgameCycleInfo } from '@/lib/endgame';
 import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
-import {
-  EMPTY_QUICK_LINK_OVERRIDES,
-  QUICK_LINKS_STORAGE_KEY,
-  QUICK_LINK_OVERRIDES_STORAGE_KEY,
-  QuickLinkBuiltinOverrides,
-  QuickLinkItem,
-  sanitizeCustomQuickLinks,
-  sanitizeQuickLinkOverrides,
-} from '@/lib/quickLinks';
+import { resolveQuickLinks } from '@/lib/quickLinks';
 import {
   UserSyncCredentials,
   readUserSyncCredentials,
@@ -81,6 +73,7 @@ import {
   EventFormValues,
   GameEvent,
   GameId,
+  GameMetaGuide,
 } from '@/types/event';
 
 const ALL_CATEGORIES: EventCategory[] = [
@@ -90,8 +83,6 @@ const ALL_CATEGORIES: EventCategory[] = [
   'maintenance',
   'other',
 ];
-
-const HIATUS_STORAGE_KEY = 'game-event-tracker-hiatus-games-v1';
 
 const DASHBOARD_TABS: Array<{
   id: DashboardTab;
@@ -119,6 +110,25 @@ export default function HomePage() {
     signOutUser,
     clearAuthError,
   } = useAuth();
+
+  // Clock level dashboard bertempo 60 detik agar tidak memicu re-render 15+ panel tiap detik.
+  // Komponen countdown detik (Header, PriorityPanel, DailyResetPanel) memakai useLiveSecond lokal.
+  const now = useMinuteClock(60_000);
+
+  const {
+    hiatusGames,
+    customQuickLinks,
+    quickLinkOverrides,
+    hiddenPanels,
+    toggleHiatusGame,
+    addCustomQuickLink,
+    editQuickLink,
+    deleteQuickLink,
+    resetBuiltinQuickLinks,
+    toggleHiddenPanel,
+    resetHiddenPanels,
+    replacePreferences,
+  } = useUserPreferences(canSyncCloud);
 
   const {
     events,
@@ -242,11 +252,11 @@ export default function HomePage() {
     onEndgameSynced: (items) => {
       const nowMs = Date.now();
       const currentMap = endgameProgressRef.current;
-      for (const mode of ENDGAME_MODES) {
-        const synced = items[mode.modeKey];
+      for (const modeItem of ENDGAME_MODES) {
+        const synced = items[modeItem.modeKey];
         if (!synced || synced.status !== 'ok') continue;
-        const cycle = getEndgameCycleInfo(mode, nowMs);
-        const existing = currentMap[mode.modeKey];
+        const cycle = getEndgameCycleInfo(modeItem, nowMs);
+        const existing = currentMap[modeItem.modeKey];
         if (
           existing &&
           existing.cycleKey === cycle.cycleKey &&
@@ -254,7 +264,6 @@ export default function HomePage() {
         ) {
           continue;
         }
-        // Jangan timpa progres manual yang sudah lebih tinggi dengan 0 (misal saat awal siklus/API delay)
         if (
           existing &&
           existing.cycleKey === cycle.cycleKey &&
@@ -264,11 +273,11 @@ export default function HomePage() {
           continue;
         }
         void updateEndgameProgress({
-          gameId: mode.gameId,
-          modeKey: mode.modeKey,
+          gameId: modeItem.gameId,
+          modeKey: modeItem.modeKey,
           cycleKey: cycle.cycleKey,
           stars: synced.stars,
-          maxStars: mode.maxStars,
+          maxStars: modeItem.maxStars,
         });
       }
     },
@@ -285,29 +294,56 @@ export default function HomePage() {
     entries: pullHistory,
     error: pullHistoryError,
     addEntry: addPullEntry,
+    addEntriesBatch: addPullEntriesBatch,
     deleteEntry: deletePullEntry,
     replaceAllLocal: replaceLocalPullHistory,
   } = usePullHistory(canSyncCloud);
 
-  const [now, setNow] = useState<number>(0);
-  const [hiatusGames, setHiatusGames] = useState<GameId[]>([]);
-  const [customQuickLinks, setCustomQuickLinks] = useState<QuickLinkItem[]>([]);
-  const [quickLinkOverrides, setQuickLinkOverrides] =
-    useState<QuickLinkBuiltinOverrides>(EMPTY_QUICK_LINK_OVERRIDES);
-  const [selectedGames, setSelectedGames] = useState<GameId[]>([...GAME_ORDER]);
+  const [rawSelectedGames, setRawSelectedGames] = useState<GameId[]>([
+    ...GAME_ORDER,
+  ]);
   const [selectedCategories, setSelectedCategories] = useState<EventCategory[]>(
     [...ALL_CATEGORIES]
   );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showCompleted, setShowCompleted] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<DashboardTab>('all');
-  const [profilePanelExpanded, setProfilePanelExpanded] = useState<boolean>(true);
+  const [profilePanelExpanded, setProfilePanelExpanded] =
+    useState<boolean>(true);
   const [detailEventId, setDetailEventId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState<boolean>(false);
   const [editingEvent, setEditingEvent] = useState<GameEvent | null>(null);
   const [scraperModalOpen, setScraperModalOpen] = useState<boolean>(false);
   const [hiddenModalOpen, setHiddenModalOpen] = useState<boolean>(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [metaFocusRequest, setMetaFocusRequest] =
+    useState<MetaFocusRequest | null>(null);
+
+  // Hydrate BYOK credentials saat mount
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setUserSyncCredentials(readUserSyncCredentials());
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const availableGames = useMemo(
+    () => GAME_ORDER.filter((id) => !hiatusGames.includes(id)),
+    [hiatusGames]
+  );
+
+  const selectedGames = useMemo(() => {
+    const filtered = rawSelectedGames.filter((id) =>
+      availableGames.includes(id)
+    );
+    return filtered.length > 0 ? filtered : availableGames;
+  }, [availableGames, rawSelectedGames]);
+
+  const resolvedQuickLinks = useMemo(
+    () => resolveQuickLinks(customQuickLinks, quickLinkOverrides),
+    [customQuickLinks, quickLinkOverrides]
+  );
 
   const handleJumpToProfile = useCallback(() => {
     setProfilePanelExpanded(true);
@@ -320,6 +356,14 @@ export default function HomePage() {
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
   }, []);
+
+  const handleFocusMetaCharacter = useCallback(
+    (gameId: GameId, name: string) => {
+      setActiveTab('meta');
+      setMetaFocusRequest({ gameId, query: name, nonce: Date.now() });
+    },
+    []
+  );
 
   const handleSaveUserCredentials = useCallback(
     (creds: UserSyncCredentials) => {
@@ -353,224 +397,39 @@ export default function HomePage() {
     syncData,
   });
 
-  // Real-time 1-second ticker untuk countdown WIB (dimulai di client setelah mount)
-  useEffect(() => {
-    const initialTick = setTimeout(() => {
-      setNow(Date.now());
-      setUserSyncCredentials(readUserSyncCredentials());
-      try {
-        const raw = window.localStorage.getItem(HIATUS_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as GameId[];
-          if (Array.isArray(parsed)) {
-            const valid = parsed.filter((id) => GAME_ORDER.includes(id));
-            if (valid.length < GAME_ORDER.length) {
-              setHiatusGames(valid);
-              setSelectedGames(GAME_ORDER.filter((id) => !valid.includes(id)));
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
-      try {
-        const rawLinks = window.localStorage.getItem(QUICK_LINKS_STORAGE_KEY);
-        if (rawLinks) {
-          setCustomQuickLinks(sanitizeCustomQuickLinks(JSON.parse(rawLinks)));
-        }
-      } catch {
-        // ignore
-      }
-      try {
-        const rawLinkOverrides = window.localStorage.getItem(
-          QUICK_LINK_OVERRIDES_STORAGE_KEY
-        );
-        if (rawLinkOverrides) {
-          setQuickLinkOverrides(
-            sanitizeQuickLinkOverrides(JSON.parse(rawLinkOverrides))
-          );
-        }
-      } catch {
-        // ignore
-      }
-    }, 0);
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      clearTimeout(initialTick);
-      clearInterval(timer);
-    };
-  }, []);
-
-  const handleAddCustomQuickLink = useCallback(
-    (link: Omit<QuickLinkItem, 'id' | 'category' | 'isCustom'>) => {
-      setCustomQuickLinks((prev) => {
-        const newItem: QuickLinkItem = {
-          ...link,
-          id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          category: 'custom',
-          isCustom: true,
-        };
-        const next: QuickLinkItem[] = [...prev, newItem].slice(0, 30);
-        try {
-          window.localStorage.setItem(
-            QUICK_LINKS_STORAGE_KEY,
-            JSON.stringify(next)
-          );
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-    },
-    []
-  );
-
-  const handleEditQuickLink = useCallback(
-    (
-      item: QuickLinkItem,
-      updated: Omit<QuickLinkItem, 'id' | 'category' | 'isCustom'>
-    ) => {
-      if (item.isCustom) {
-        setCustomQuickLinks((prev) => {
-          const next = prev.map((entry) =>
-            entry.id === item.id
-              ? {
-                  ...entry,
-                  gameId: updated.gameId,
-                  label: updated.label,
-                  url: updated.url,
-                }
-              : entry
-          );
-          try {
-            window.localStorage.setItem(
-              QUICK_LINKS_STORAGE_KEY,
-              JSON.stringify(next)
-            );
-          } catch {
-            // ignore
-          }
-          return next;
-        });
-      } else {
-        setQuickLinkOverrides((prev) => {
-          const next: QuickLinkBuiltinOverrides = {
-            ...prev,
-            edited: {
-              ...prev.edited,
-              [item.id]: {
-                gameId: updated.gameId,
-                label: updated.label,
-                url: updated.url,
-              },
-            },
-          };
-          try {
-            window.localStorage.setItem(
-              QUICK_LINK_OVERRIDES_STORAGE_KEY,
-              JSON.stringify(next)
-            );
-          } catch {
-            // ignore
-          }
-          return next;
-        });
-      }
-    },
-    []
-  );
-
-  const handleDeleteQuickLink = useCallback((item: QuickLinkItem) => {
-    if (item.isCustom) {
-      setCustomQuickLinks((prev) => {
-        const next = prev.filter((entry) => entry.id !== item.id);
-        try {
-          window.localStorage.setItem(
-            QUICK_LINKS_STORAGE_KEY,
-            JSON.stringify(next)
-          );
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-    } else {
-      setQuickLinkOverrides((prev) => {
-        const nextHidden = prev.hiddenIds.includes(item.id)
-          ? prev.hiddenIds
-          : [...prev.hiddenIds, item.id];
-        const next: QuickLinkBuiltinOverrides = {
-          ...prev,
-          hiddenIds: nextHidden,
-        };
-        try {
-          window.localStorage.setItem(
-            QUICK_LINK_OVERRIDES_STORAGE_KEY,
-            JSON.stringify(next)
-          );
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-    }
-  }, []);
-
-  const handleResetBuiltinQuickLinks = useCallback(() => {
-    setQuickLinkOverrides(EMPTY_QUICK_LINK_OVERRIDES);
-    try {
-      window.localStorage.removeItem(QUICK_LINK_OVERRIDES_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const availableGames = useMemo(
-    () => GAME_ORDER.filter((id) => !hiatusGames.includes(id)),
-    [hiatusGames]
-  );
-
-  const handleToggleHiatusGame = useCallback((gameId: GameId) => {
-    setHiatusGames((prev) => {
-      const exists = prev.includes(gameId);
-      const next = exists
-        ? prev.filter((id) => id !== gameId)
-        : prev.length >= GAME_ORDER.length - 1
-          ? prev
-          : [...prev, gameId];
-      try {
-        window.localStorage.setItem(HIATUS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      const nextAvailable = GAME_ORDER.filter((id) => !next.includes(id));
-      setSelectedGames((cur) => {
-        if (exists) {
+  const handleToggleHiatusGame = useCallback(
+    (gameId: GameId) => {
+      const nextHiatus = toggleHiatusGame(gameId);
+      const nextAvailable = GAME_ORDER.filter((id) => !nextHiatus.includes(id));
+      setRawSelectedGames((cur) => {
+        if (!nextHiatus.includes(gameId)) {
           return Array.from(new Set([...cur, gameId]));
         }
         const filtered = cur.filter((id) => id !== gameId);
         return filtered.length > 0 ? filtered : nextAvailable;
       });
-      return next;
-    });
-  }, []);
+    },
+    [toggleHiatusGame]
+  );
 
   const handleToggleGame = useCallback(
     (gameId: GameId) => {
       if (!availableGames.includes(gameId)) return;
-      setSelectedGames((prev) => {
-        if (prev.includes(gameId)) {
-          if (prev.length === 1) return [...availableGames];
-          return prev.filter((id) => id !== gameId);
+      setRawSelectedGames((prev) => {
+        const current = prev.filter((id) => availableGames.includes(id));
+        const base = current.length > 0 ? current : availableGames;
+        if (base.includes(gameId)) {
+          if (base.length === 1) return [...availableGames];
+          return base.filter((id) => id !== gameId);
         }
-        return [...prev, gameId];
+        return [...base, gameId];
       });
     },
     [availableGames]
   );
 
   const handleSelectAllGames = () => {
-    setSelectedGames([...availableGames]);
+    setRawSelectedGames([...availableGames]);
   };
 
   const handleToggleCategory = (category: EventCategory) => {
@@ -590,6 +449,12 @@ export default function HomePage() {
   // Global keyboard shortcuts (Desktop)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((v) => !v);
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isEditable =
         target &&
@@ -599,6 +464,7 @@ export default function HomePage() {
           target.isContentEditable);
 
       if (e.key === 'Escape') {
+        setCommandPaletteOpen(false);
         setDetailEventId(null);
         setFormOpen(false);
         setEditingEvent(null);
@@ -757,43 +623,68 @@ export default function HomePage() {
     };
   };
 
+  const customMetaGuidesBackup = useMemo<
+    Partial<Record<GameId, GameMetaGuide>>
+  >(() => {
+    const out: Partial<Record<GameId, GameMetaGuide>> = {};
+    for (const gid of metaCustomGames) {
+      if (metaGuides[gid]) {
+        out[gid] = metaGuides[gid];
+      }
+    }
+    return out;
+  }, [metaCustomGames, metaGuides]);
+
   const handleImportBackup = async (
     payload: AppBackupPayload
   ): Promise<string> => {
-    if (payload.hiatusGames.length < GAME_ORDER.length) {
-      const validHiatus = payload.hiatusGames.filter((id) =>
-        GAME_ORDER.includes(id)
-      );
-      setHiatusGames(validHiatus);
-      setSelectedGames(GAME_ORDER.filter((id) => !validHiatus.includes(id)));
-      try {
-        window.localStorage.setItem(
-          HIATUS_STORAGE_KEY,
-          JSON.stringify(validHiatus)
-        );
-      } catch {
-        // ignore
-      }
-    }
-
-    if (payload.customQuickLinks && payload.customQuickLinks.length > 0) {
-      const sanitizedLinks = sanitizeCustomQuickLinks(payload.customQuickLinks);
-      setCustomQuickLinks(sanitizedLinks);
-      try {
-        window.localStorage.setItem(
-          QUICK_LINKS_STORAGE_KEY,
-          JSON.stringify(sanitizedLinks)
-        );
-      } catch {
-        // ignore
-      }
-    }
+    replacePreferences({
+      hiatusGames:
+        payload.hiatusGames.length < GAME_ORDER.length
+          ? payload.hiatusGames
+          : undefined,
+      customQuickLinks:
+        payload.customQuickLinks && payload.customQuickLinks.length > 0
+          ? payload.customQuickLinks
+          : undefined,
+      quickLinkOverrides: payload.quickLinkOverrides,
+      hiddenPanels: payload.hiddenPanels,
+    });
 
     if (
       payload.patchOverrides &&
       Object.keys(payload.patchOverrides).length > 0
     ) {
       replaceLocalPatchOverrides(payload.patchOverrides);
+    }
+
+    if (payload.manualProfiles) {
+      for (const gid of GAME_ORDER) {
+        const profile = payload.manualProfiles[gid];
+        if (profile && typeof profile === 'object') {
+          saveManualProfile(gid, profile);
+        }
+      }
+    }
+
+    if (payload.metaGuides) {
+      for (const gid of GAME_ORDER) {
+        const guide = payload.metaGuides[gid];
+        if (guide && typeof guide === 'object') {
+          await importMetaGuide(
+            gid,
+            {
+              sourceLabel: guide.sourceLabel,
+              sourceVersion: guide.sourceVersion,
+              characters: Array.isArray(guide.characters)
+                ? guide.characters
+                : [],
+              teams: Array.isArray(guide.teams) ? guide.teams : [],
+            },
+            'replace'
+          );
+        }
+      }
     }
 
     if (mode === 'local') {
@@ -811,7 +702,6 @@ export default function HomePage() {
       return `Backup lokal dipulihkan (${payload.events.length} event, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan, ${payload.prefarmPlans?.length ?? 0} pre-farm, ${payload.pullHistory?.length ?? 0} pull B5).`;
     }
 
-    // Mode Firestore: impor secara aman lewat API client tervalidasi
     let importedEvents = 0;
     for (const ev of payload.events) {
       if (ev.source === 'manual') {
@@ -870,18 +760,20 @@ export default function HomePage() {
         notes: pf.notes,
       });
     }
-    for (const pull of payload.pullHistory ?? []) {
-      await addPullEntry({
-        gameId: pull.gameId,
-        bannerType: pull.bannerType,
-        itemName: pull.itemName,
-        pity: pull.pity,
-        result: pull.result,
-        pulledAt: pull.pulledAt,
-        notes: pull.notes,
-      });
+    if (payload.pullHistory && payload.pullHistory.length > 0) {
+      await addPullEntriesBatch(
+        payload.pullHistory.map((pull) => ({
+          gameId: pull.gameId,
+          bannerType: pull.bannerType,
+          itemName: pull.itemName,
+          pity: pull.pity,
+          result: pull.result,
+          pulledAt: pull.pulledAt,
+          notes: pull.notes,
+        }))
+      );
     }
-    return `Import Firestore selesai (${importedEvents} event manual, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan).`;
+    return `Import Firestore selesai (${importedEvents} event manual, ${payload.redeemCodes.length} kode, ${payload.gachaPlans.length} gacha plan, ${payload.pullHistory?.length ?? 0} pull B5).`;
   };
 
   const { streakCount, completedToday: completedDailyToday } = useDailyStreak(
@@ -950,6 +842,7 @@ export default function HomePage() {
         onSignOut={signOutUser}
         scraperStatuses={scraperStatuses}
         onOpenScraperStatus={() => setScraperModalOpen(true)}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         onOpenProfile={handleJumpToProfile}
         onOpenSettings={() => setSettingsModalOpen(true)}
         onAddClick={handleOpenAdd}
@@ -957,7 +850,6 @@ export default function HomePage() {
       />
 
       <main className="mx-auto max-w-7xl space-y-5 px-4 pt-5 sm:px-6">
-        {/* Banner prompt login Google jika Firebase aktif & user belum login */}
         {isFirebaseConfigured && !authLoading && !user && (
           <div className="flex flex-col gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-xs leading-relaxed text-sky-100">
@@ -982,7 +874,6 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Banner peringatan jika login dengan akun bukan owner */}
         {isFirebaseConfigured && !authLoading && user && !isOwner && (
           <div className="flex flex-col gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2">
@@ -1004,7 +895,6 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Error autentikasi + link fallback buka di browser */}
         {authError && (
           <div
             role="alert"
@@ -1063,31 +953,46 @@ export default function HomePage() {
           onOpenHiddenEvents={() => setHiddenModalOpen(true)}
         />
 
-        {/* Navigation Tabs (Desktop; di mobile digantikan oleh MobileBottomNav) */}
+        {/* Navigation Tabs (Desktop) */}
         <nav
           aria-label="Tab bagian dashboard"
-          className="hidden items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-800/80 bg-[#11151f] p-1.5 md:flex"
+          className="hidden items-center justify-between gap-2 overflow-x-auto rounded-2xl border border-slate-800/80 bg-[#11151f] p-1.5 md:flex"
         >
-          {DASHBOARD_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                id={`tab-${tab.id}`}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
-                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+          <div className="flex items-center gap-1.5">
+            {DASHBOARD_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  id={`tab-${tab.id}`}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
+                      : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSettingsModalOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-slate-400 transition hover:bg-slate-800/70 hover:text-slate-200"
+            title="Atur panel mana saja yang tampil di dashboard"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>
+              Atur Panel
+              {hiddenPanels.length > 0 ? ` (${hiddenPanels.length} sembunyi)` : ''}
+            </span>
+          </button>
         </nav>
 
         {loading || authLoading || now === 0 ? (
@@ -1098,177 +1003,138 @@ export default function HomePage() {
           </div>
         ) : (
           <>
-            <TodayFocusStrip
-              now={now}
-              selectedGames={selectedGames}
-              events={events}
-              redeemCodes={redeemCodes}
-              checkedMap={checkedMap}
-              syncData={syncData}
-              alertEnabled={alertPrefs.enabled}
-              alertPermission={alertPermission}
-              onToggleAlert={handleToggleBrowserAlert}
-              onNavigateTab={setActiveTab}
-            />
+            {isPanelVisible('today_focus', hiddenPanels) && (
+              <TodayFocusStrip
+                now={now}
+                selectedGames={selectedGames}
+                events={events}
+                redeemCodes={redeemCodes}
+                checkedMap={checkedMap}
+                syncData={syncData}
+                alertEnabled={alertPrefs.enabled}
+                alertPermission={alertPermission}
+                onToggleAlert={handleToggleBrowserAlert}
+                onNavigateTab={setActiveTab}
+              />
+            )}
 
             {showOverview && (
-              <>
-                <DailyStreakBar
-                  now={now}
-                  selectedGames={selectedGames}
-                  events={events}
-                  streakCount={streakCount}
-                  completedDailyToday={completedDailyToday}
-                  endgameProgressMap={endgameProgressMap}
-                />
-
-                <QuickLinksBar
-                  selectedGames={selectedGames}
-                  customLinks={customQuickLinks}
-                  builtinOverrides={quickLinkOverrides}
-                  onAddCustomLink={handleAddCustomQuickLink}
-                  onEditLink={handleEditQuickLink}
-                  onDeleteLink={handleDeleteQuickLink}
-                  onResetBuiltinLinks={handleResetBuiltinQuickLinks}
-                />
-
-                <GameProfilePanel
-                  now={now}
-                  selectedGames={selectedGames}
-                  expanded={profilePanelExpanded}
-                  onToggleExpanded={() => setProfilePanelExpanded((v) => !v)}
-                  profilesData={profilesData}
-                  loading={loadingProfiles}
-                  error={profilesError}
-                  canFetch={canFetchProfiles}
-                  usingPersonalCredentials={usingPersonalCredentials}
-                  onRefresh={refreshProfiles}
-                  onOpenConnectModal={() => setConnectModalOpen(true)}
-                  manualProfiles={manualProfiles}
-                  onSaveManualProfile={saveManualProfile}
-                  onClearManualProfile={clearManualProfile}
-                />
-
-                <DailyResetPanel
-                  now={now}
-                  selectedGames={selectedGames}
-                  checkedMap={checkedMap}
-                  onToggleTask={toggleTask}
-                  syncData={syncData}
-                  syncing={dailySyncing}
-                  syncError={dailySyncError}
-                  canFetchSync={canFetchSync}
-                  onRefreshSync={refreshSync}
-                />
-
-                <PriorityPanel
-                  events={filteredEvents}
-                  now={now}
-                  onToggleComplete={toggleComplete}
-                  onSelectEvent={(ev) => setDetailEventId(ev.id)}
-                />
-
-                <PatchCyclePanel
-                  now={now}
-                  selectedGames={selectedGames}
-                  events={events}
-                  overrides={patchOverrides}
-                  cloudSyncedGames={patchCloudSyncedGames}
-                  isOwner={canSyncCloud}
-                  onSaveOverride={handleSavePatchOverride}
-                  onResetOverride={handleResetPatchOverride}
-                />
-
-                <EndgameTrackerPanel
-                  now={now}
-                  selectedGames={selectedGames}
-                  progressMap={endgameProgressMap}
-                  error={endgameError}
-                  endgameSyncData={endgameSyncData}
-                  syncingEndgame={syncingEndgame}
-                  endgameSyncError={endgameSyncError}
-                  canFetchEndgameSync={canFetchEndgameSync}
-                  onRefreshEndgameSync={refreshEndgameSync}
-                  onOpenConnectModal={() => setConnectModalOpen(true)}
-                  onUpdateProgress={updateEndgameProgress}
-                />
-              </>
+              <OverviewSection
+                now={now}
+                selectedGames={selectedGames}
+                hiddenPanels={hiddenPanels}
+                events={events}
+                filteredEvents={filteredEvents}
+                streakCount={streakCount}
+                completedDailyToday={completedDailyToday}
+                endgameProgressMap={endgameProgressMap}
+                endgameError={endgameError}
+                endgameSyncData={endgameSyncData}
+                syncingEndgame={syncingEndgame}
+                endgameSyncError={endgameSyncError}
+                canFetchEndgameSync={canFetchEndgameSync}
+                onRefreshEndgameSync={refreshEndgameSync}
+                onUpdateEndgameProgress={updateEndgameProgress}
+                customQuickLinks={customQuickLinks}
+                quickLinkOverrides={quickLinkOverrides}
+                onAddCustomLink={addCustomQuickLink}
+                onEditLink={editQuickLink}
+                onDeleteLink={deleteQuickLink}
+                onResetBuiltinLinks={resetBuiltinQuickLinks}
+                profilePanelExpanded={profilePanelExpanded}
+                onToggleProfileExpanded={() =>
+                  setProfilePanelExpanded((v) => !v)
+                }
+                profilesData={profilesData}
+                loadingProfiles={loadingProfiles}
+                profilesError={profilesError}
+                canFetchProfiles={canFetchProfiles}
+                usingPersonalCredentials={usingPersonalCredentials}
+                onRefreshProfiles={refreshProfiles}
+                onOpenConnectModal={() => setConnectModalOpen(true)}
+                manualProfiles={manualProfiles}
+                onSaveManualProfile={saveManualProfile}
+                onClearManualProfile={clearManualProfile}
+                checkedMap={checkedMap}
+                onToggleTask={toggleTask}
+                syncData={syncData}
+                dailySyncing={dailySyncing}
+                dailySyncError={dailySyncError}
+                canFetchSync={canFetchSync}
+                onRefreshSync={refreshSync}
+                onToggleComplete={toggleComplete}
+                onSelectEvent={(ev) => setDetailEventId(ev.id)}
+                patchOverrides={patchOverrides}
+                patchCloudSyncedGames={patchCloudSyncedGames}
+                isOwner={canSyncCloud}
+                onSavePatchOverride={handleSavePatchOverride}
+                onResetPatchOverride={handleResetPatchOverride}
+              />
             )}
 
             {showTimeline && (
               <>
-                {activeTab === 'timeline' && (
-                  <PatchCyclePanel
-                    now={now}
+                {activeTab === 'timeline' &&
+                  isPanelVisible('patch_cycle', hiddenPanels) && (
+                    <PatchCyclePanel
+                      now={now}
+                      selectedGames={selectedGames}
+                      events={events}
+                      overrides={patchOverrides}
+                      cloudSyncedGames={patchCloudSyncedGames}
+                      isOwner={canSyncCloud}
+                      onSaveOverride={handleSavePatchOverride}
+                      onResetOverride={handleResetPatchOverride}
+                    />
+                  )}
+                {isPanelVisible('timeline', hiddenPanels) && (
+                  <TimelineGantt
+                    events={visibleTimelineEvents}
                     selectedGames={selectedGames}
-                    events={events}
-                    overrides={patchOverrides}
-                    cloudSyncedGames={patchCloudSyncedGames}
-                    isOwner={canSyncCloud}
-                    onSaveOverride={handleSavePatchOverride}
-                    onResetOverride={handleResetPatchOverride}
+                    now={now}
+                    onSelectEvent={(ev) => setDetailEventId(ev.id)}
+                    onToggleComplete={toggleComplete}
                   />
                 )}
-                <TimelineGantt
-                  events={visibleTimelineEvents}
-                  selectedGames={selectedGames}
-                  now={now}
-                  onSelectEvent={(ev) => setDetailEventId(ev.id)}
-                  onToggleComplete={toggleComplete}
-                />
               </>
             )}
 
             {showPlanner && (
-              <>
-                <RedeemCodesPanel
-                  codes={redeemCodes}
-                  selectedGames={selectedGames}
-                  now={now}
-                  error={redeemCodesError}
-                  onAddCode={addRedeemCode}
-                  onToggleClaimed={toggleRedeemClaimed}
-                  onDeleteCode={deleteRedeemCode}
-                />
-
-                <GachaPlannerPanel
-                  plans={gachaPlans}
-                  events={events}
-                  selectedGames={selectedGames}
-                  now={now}
-                  error={gachaPlansError}
-                  onAddPlan={addGachaPlan}
-                  onUpdatePlan={updateGachaPlan}
-                  onDeletePlan={deleteGachaPlan}
-                />
-
-                <PrefarmTrackerPanel
-                  plans={prefarmPlans}
-                  selectedGames={selectedGames}
-                  now={now}
-                  error={prefarmError}
-                  onAddPlan={addPrefarmPlan}
-                  onUpdateItems={updatePrefarmItems}
-                  onDeletePlan={deletePrefarmPlan}
-                />
-
-                <PullHistoryPanel
-                  entries={pullHistory}
-                  selectedGames={selectedGames}
-                  now={now}
-                  error={pullHistoryError}
-                  onAddEntry={addPullEntry}
-                  onDeleteEntry={deletePullEntry}
-                />
-              </>
+              <PlannerSection
+                now={now}
+                selectedGames={selectedGames}
+                hiddenPanels={hiddenPanels}
+                events={events}
+                redeemCodes={redeemCodes}
+                redeemCodesError={redeemCodesError}
+                onAddRedeemCode={addRedeemCode}
+                onToggleRedeemClaimed={toggleRedeemClaimed}
+                onDeleteRedeemCode={deleteRedeemCode}
+                gachaPlans={gachaPlans}
+                gachaPlansError={gachaPlansError}
+                onAddGachaPlan={addGachaPlan}
+                onUpdateGachaPlan={updateGachaPlan}
+                onDeleteGachaPlan={deleteGachaPlan}
+                prefarmPlans={prefarmPlans}
+                prefarmError={prefarmError}
+                onAddPrefarmPlan={addPrefarmPlan}
+                onUpdatePrefarmItems={updatePrefarmItems}
+                onDeletePrefarmPlan={deletePrefarmPlan}
+                pullHistory={pullHistory}
+                pullHistoryError={pullHistoryError}
+                onAddPullEntry={addPullEntry}
+                onImportPullEntries={addPullEntriesBatch}
+                onDeletePullEntry={deletePullEntry}
+              />
             )}
 
-            {showMeta && (
+            {showMeta && isPanelVisible('meta_guides', hiddenPanels) && (
               <MetaGuidesPanel
                 guides={metaGuides}
                 customGames={metaCustomGames}
                 selectedGames={selectedGames}
                 ownedCharacterNamesByGame={ownedCharacterNamesByGame}
+                focusRequest={metaFocusRequest}
                 error={metaGuidesError}
                 onUpsertCharacter={upsertMetaCharacter}
                 onDeleteCharacter={deleteMetaCharacter}
@@ -1279,7 +1145,7 @@ export default function HomePage() {
               />
             )}
 
-            {showFeed && (
+            {showFeed && isPanelVisible('x_feed', hiddenPanels) && (
               <XFeedPanel
                 selectedGames={selectedGames}
                 searchQuery={searchQuery}
@@ -1299,6 +1165,26 @@ export default function HomePage() {
         urgentBadgeCount={urgentBadgeCount}
         redeemBadgeCount={redeemBadgeCount}
       />
+
+      {commandPaletteOpen && (
+        <CommandPaletteModal
+          now={now}
+          events={events}
+          redeemCodes={redeemCodes}
+          metaGuides={metaGuides}
+          quickLinks={resolvedQuickLinks}
+          onClose={() => setCommandPaletteOpen(false)}
+          onSelectTab={setActiveTab}
+          onSelectEvent={(ev) => setDetailEventId(ev.id)}
+          onFocusMetaCharacter={handleFocusMetaCharacter}
+          onOpenAddEvent={handleOpenAdd}
+          onOpenSettings={() => setSettingsModalOpen(true)}
+          onOpenConnectAccount={() => setConnectModalOpen(true)}
+          onOpenScraperStatus={() => setScraperModalOpen(true)}
+          onRefreshDailySync={() => void refreshSync(true)}
+          onRefreshEndgameSync={() => void refreshEndgameSync(true)}
+        />
+      )}
 
       <EventDetailModal
         event={selectedDetailEvent}
@@ -1346,6 +1232,9 @@ export default function HomePage() {
           mode={mode}
           hiatusGames={hiatusGames}
           onToggleHiatusGame={handleToggleHiatusGame}
+          hiddenPanels={hiddenPanels}
+          onToggleHiddenPanel={toggleHiddenPanel}
+          onResetHiddenPanels={resetHiddenPanels}
           alertPermission={alertPermission}
           alertPrefs={alertPrefs}
           onToggleAlert={handleToggleBrowserAlert}
@@ -1361,7 +1250,11 @@ export default function HomePage() {
             pullHistory,
             hiatusGames,
             customQuickLinks,
+            quickLinkOverrides,
+            hiddenPanels,
             patchOverrides,
+            metaGuides: customMetaGuidesBackup,
+            manualProfiles,
           }}
           onImportBackup={handleImportBackup}
           onClose={() => setSettingsModalOpen(false)}

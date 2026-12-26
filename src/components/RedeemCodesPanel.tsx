@@ -39,6 +39,7 @@ export function RedeemCodesPanel({
 }: RedeemCodesPanelProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [showClaimed, setShowClaimed] = useState(true);
+  const [autoMarkClaimed, setAutoMarkClaimed] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [gameId, setGameId] = useState<GameId>(selectedGames[0] ?? 'genshin');
@@ -54,12 +55,16 @@ export function RedeemCodesPanel({
     return true;
   });
 
-  const unclaimedCount = codes.filter(
+  const unclaimedActive = codes.filter(
     (c) =>
       selectedGames.includes(c.gameId) &&
       !c.claimed &&
       (!c.expiresAt || c.expiresAt > now)
-  ).length;
+  );
+  const unclaimedCount = unclaimedActive.length;
+  const quickClaimableCodes = unclaimedActive.filter((c) =>
+    GAMES[c.gameId].redeemUrlBase.endsWith('=')
+  );
 
   const handleCopy = async (item: RedeemCode) => {
     try {
@@ -71,13 +76,33 @@ export function RedeemCodesPanel({
     }
   };
 
+  const handleClaimAll = () => {
+    const batch = quickClaimableCodes.slice(0, 5);
+    for (const item of batch) {
+      const href =
+        item.sourceUrl?.trim() || buildRedeemUrl(item.gameId, item.code);
+      window.open(href, '_blank', 'noopener,noreferrer');
+      if (autoMarkClaimed && !item.claimed) {
+        void onToggleClaimed(item);
+      }
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
-    const normalized = codeInput.trim().toUpperCase();
-    if (!normalized) {
-      setFormError('Kode redeem wajib diisi.');
+    const parsedCodes = Array.from(
+      new Set(
+        codeInput
+          .split(/[\s,;]+/)
+          .map((c) => c.trim().toUpperCase())
+          .filter((c) => c.length >= 3 && c.length <= 64)
+      )
+    ).slice(0, 10);
+
+    if (parsedCodes.length === 0) {
+      setFormError('Minimal 1 kode redeem valid wajib diisi.');
       return;
     }
 
@@ -93,13 +118,25 @@ export function RedeemCodesPanel({
 
     try {
       setSubmitting(true);
-      await onAddCode({
-        gameId,
-        code: normalized,
-        rewards: rewardsInput.trim() || 'Hadiah in-game',
-        expiresAt,
-        sourceUrl: buildRedeemUrl(gameId, normalized),
-      });
+      const existingSet = new Set(
+        codes
+          .filter((c) => c.gameId === gameId)
+          .map((c) => c.code.trim().toUpperCase())
+      );
+      const toCreate = parsedCodes.filter((c) => !existingSet.has(c));
+      if (toCreate.length === 0) {
+        setFormError('Semua kode tersebut sudah ada di daftar.');
+        return;
+      }
+      for (const normalized of toCreate) {
+        await onAddCode({
+          gameId,
+          code: normalized,
+          rewards: rewardsInput.trim() || 'Hadiah in-game',
+          expiresAt,
+          sourceUrl: buildRedeemUrl(gameId, normalized),
+        });
+      }
       setCodeInput('');
       setRewardsInput('');
       setExpiresInput('');
@@ -138,12 +175,36 @@ export function RedeemCodesPanel({
               )}
             </div>
             <p className="text-xs text-slate-400">
-              1-klik salin kode atau langsung klaim di situs resmi
+              1-klik salin &amp; klaim, atau paste beberapa kode livestream sekaligus
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 text-[11px] text-slate-300">
+            <input
+              type="checkbox"
+              checked={autoMarkClaimed}
+              onChange={(e) => setAutoMarkClaimed(e.target.checked)}
+              className="h-3.5 w-3.5 accent-emerald-400"
+            />
+            <span>Auto-tandai saat klaim</span>
+          </label>
+
+          {quickClaimableCodes.length > 1 && (
+            <button
+              type="button"
+              onClick={handleClaimAll}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+              title="Buka tab klaim resmi untuk maksimal 5 kode belum diklaim sekaligus"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>
+                Klaim Semua ({Math.min(5, quickClaimableCodes.length)})
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowClaimed((v) => !v)}
@@ -203,15 +264,15 @@ export function RedeemCodesPanel({
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-slate-400">
-                Kode Redeem
+                Kode Redeem (bisa paste banyak kode)
               </label>
               <input
                 type="text"
                 required
-                maxLength={64}
+                maxLength={400}
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                placeholder="Mis. GENSHINGIFT"
+                placeholder="Mis. CODE1, CODE2, CODE3"
                 className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-600 outline-none focus:border-amber-400/60"
               />
             </div>
@@ -372,6 +433,9 @@ export function RedeemCodesPanel({
                     rel="noopener noreferrer"
                     onClick={() => {
                       void handleCopy(item);
+                      if (autoMarkClaimed && !item.claimed) {
+                        void onToggleClaimed(item);
+                      }
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300 transition hover:bg-sky-500/20"
                   >

@@ -8,6 +8,7 @@ import {
   ExternalLink,
   StickyNote,
 } from 'lucide-react';
+import { useLiveSecond } from '@/hooks/useClock';
 import { CATEGORY_LABELS, GAMES } from '@/lib/games';
 import { PRIORITY_WINDOW_MS, formatWibDateTime, getCountdown } from '@/lib/time';
 import { GameEvent } from '@/types/event';
@@ -26,9 +27,10 @@ export function PriorityPanel({
   onToggleComplete,
   onSelectEvent,
 }: PriorityPanelProps) {
+  const liveNow = useLiveSecond(now, now > 0);
   const urgentEvents = events
     .filter((ev) => {
-      const remaining = ev.endTime - now;
+      const remaining = ev.endTime - liveNow;
       return !ev.completed && remaining > 0 && remaining <= PRIORITY_WINDOW_MS;
     })
     .sort((a, b) => a.endTime - b.endTime);
@@ -81,7 +83,7 @@ export function PriorityPanel({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {urgentEvents.map((ev) => {
             const game = GAMES[ev.gameId];
-            const countdown = getCountdown(ev.endTime, now);
+            const countdown = getCountdown(ev.endTime, liveNow);
             const isCritical = countdown.urgency === 'critical';
 
             return (

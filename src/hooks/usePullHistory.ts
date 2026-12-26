@@ -10,6 +10,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  writeBatch,
 } from 'firebase/firestore';
 import { OperationType, db, logFirestoreError } from '@/lib/firebase';
 import { PullHistoryEntry, PullHistoryFormValues } from '@/types/event';
@@ -34,6 +35,7 @@ export interface UsePullHistoryResult {
   entries: PullHistoryEntry[];
   error: string | null;
   addEntry: (values: PullHistoryFormValues) => Promise<void>;
+  addEntriesBatch: (items: PullHistoryFormValues[]) => Promise<number>;
   deleteEntry: (id: string) => Promise<void>;
   replaceAllLocal: (items: PullHistoryEntry[]) => void;
 }
@@ -161,6 +163,71 @@ export function usePullHistory(canSyncCloud: boolean): UsePullHistoryResult {
     [entries, mode, persistLocal]
   );
 
+  const addEntriesBatch = useCallback(
+    async (items: PullHistoryFormValues[]): Promise<number> => {
+      if (items.length === 0) return 0;
+      const now = Date.now();
+      const cleaned = items
+        .map((values) => ({
+          gameId: values.gameId,
+          bannerType: values.bannerType,
+          itemName: values.itemName.trim().slice(0, 100),
+          pity: Math.max(1, Math.min(200, Math.floor(values.pity))),
+          result: values.result,
+          pulledAt: values.pulledAt,
+          notes: (values.notes?.trim() ?? '').slice(0, 300),
+        }))
+        .filter((v) => v.itemName.length > 0);
+
+      if (cleaned.length === 0) return 0;
+
+      if (mode === 'firestore' && db) {
+        const CHUNK_SIZE = 400;
+        try {
+          for (let i = 0; i < cleaned.length; i += CHUNK_SIZE) {
+            const slice = cleaned.slice(i, i + CHUNK_SIZE);
+            const batch = writeBatch(db);
+            for (const item of slice) {
+              const ref = doc(collection(db, 'pull_history'));
+              batch.set(ref, {
+                gameId: item.gameId,
+                bannerType: item.bannerType,
+                itemName: item.itemName,
+                pity: item.pity,
+                result: item.result,
+                pulledAt: Timestamp.fromMillis(item.pulledAt),
+                notes: item.notes,
+                createdAt: Timestamp.fromMillis(now),
+                updatedAt: Timestamp.fromMillis(now),
+              });
+            }
+            await batch.commit();
+          }
+          return cleaned.length;
+        } catch (err) {
+          logFirestoreError(err, OperationType.WRITE, 'pull_history');
+          throw err;
+        }
+      }
+
+      const localItems: PullHistoryEntry[] = cleaned.map((item, idx) => ({
+        id: `pull_${now}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        gameId: item.gameId,
+        bannerType: item.bannerType,
+        itemName: item.itemName,
+        pity: item.pity,
+        result: item.result,
+        pulledAt: item.pulledAt,
+        notes: item.notes,
+        createdAt: now,
+        updatedAt: now,
+      }));
+      persistLocal([...localItems, ...entries]);
+      return localItems.length;
+    },
+    [entries, mode, persistLocal]
+  );
+
   const deleteEntry = useCallback(
     async (id: string) => {
       if (mode === 'firestore' && db) {
@@ -181,6 +248,7 @@ export function usePullHistory(canSyncCloud: boolean): UsePullHistoryResult {
     entries,
     error,
     addEntry,
+    addEntriesBatch,
     deleteEntry,
     replaceAllLocal: persistLocal,
   };

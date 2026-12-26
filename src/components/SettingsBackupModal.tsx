@@ -8,6 +8,8 @@ import {
   Eye,
   EyeOff,
   Keyboard,
+  LayoutGrid,
+  RotateCcw,
   Settings2,
   Upload,
   X,
@@ -17,13 +19,25 @@ import {
   BrowserAlertPrefs,
 } from '@/hooks/useBrowserAlerts';
 import { EndgameProgressMap } from '@/hooks/useEndgameTracker';
+import { ManualProfilesMap } from '@/hooks/useGameProfiles';
+import {
+  DASHBOARD_PANELS,
+  DashboardPanelId,
+  sanitizeHiddenPanels,
+} from '@/lib/dashboardLayout';
 import { GAME_ORDER, GAMES } from '@/lib/games';
 import { PatchOverridesMap, sanitizePatchOverrides } from '@/lib/patches';
-import { QuickLinkItem, sanitizeCustomQuickLinks } from '@/lib/quickLinks';
+import {
+  QuickLinkBuiltinOverrides,
+  QuickLinkItem,
+  sanitizeCustomQuickLinks,
+  sanitizeQuickLinkOverrides,
+} from '@/lib/quickLinks';
 import {
   GachaPlan,
   GameEvent,
   GameId,
+  GameMetaGuide,
   PinnedXPost,
   PrefarmPlan,
   PullHistoryEntry,
@@ -42,13 +56,20 @@ export interface AppBackupPayload {
   pullHistory?: PullHistoryEntry[];
   hiatusGames: GameId[];
   customQuickLinks?: QuickLinkItem[];
+  quickLinkOverrides?: QuickLinkBuiltinOverrides;
+  hiddenPanels?: DashboardPanelId[];
   patchOverrides?: PatchOverridesMap;
+  metaGuides?: Partial<Record<GameId, GameMetaGuide>>;
+  manualProfiles?: ManualProfilesMap;
 }
 
 interface SettingsBackupModalProps {
   mode: 'firestore' | 'local';
   hiatusGames: GameId[];
   onToggleHiatusGame: (gameId: GameId) => void;
+  hiddenPanels: DashboardPanelId[];
+  onToggleHiddenPanel: (panelId: DashboardPanelId) => void;
+  onResetHiddenPanels: () => void;
   alertPermission: BrowserAlertPermission;
   alertPrefs: BrowserAlertPrefs;
   onToggleAlert: () => Promise<boolean>;
@@ -60,6 +81,7 @@ interface SettingsBackupModalProps {
 }
 
 const SHORTCUTS = [
+  { key: 'Ctrl+K', desc: 'Buka Command Palette (cari event, karakter, aksi)' },
   { key: 'N', desc: 'Buka form Tambah Event baru' },
   { key: '/', desc: 'Fokus ke kolom pencarian event' },
   { key: '1 – 4', desc: 'Toggle filter game (Genshin, HSR, Endfield, Silver Palace)' },
@@ -71,6 +93,9 @@ export function SettingsBackupModal({
   mode,
   hiatusGames,
   onToggleHiatusGame,
+  hiddenPanels,
+  onToggleHiddenPanel,
+  onResetHiddenPanels,
   alertPermission,
   alertPrefs,
   onToggleAlert,
@@ -143,7 +168,19 @@ export function SettingsBackupModal({
           ? parsed.hiatusGames
           : [],
         customQuickLinks: sanitizeCustomQuickLinks(parsed.customQuickLinks),
+        quickLinkOverrides: sanitizeQuickLinkOverrides(
+          parsed.quickLinkOverrides
+        ),
+        hiddenPanels: sanitizeHiddenPanels(parsed.hiddenPanels),
         patchOverrides: sanitizePatchOverrides(parsed.patchOverrides),
+        metaGuides:
+          parsed.metaGuides && typeof parsed.metaGuides === 'object'
+            ? parsed.metaGuides
+            : undefined,
+        manualProfiles:
+          parsed.manualProfiles && typeof parsed.manualProfiles === 'object'
+            ? parsed.manualProfiles
+            : undefined,
       });
       setImportStatus({ ok: true, message });
     } catch (err) {
@@ -248,6 +285,64 @@ export function SettingsBackupModal({
                       </>
                     )}
                   </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Section 1B: Kustomisasi Panel Dashboard */}
+        <div className="mt-4 rounded-xl border border-slate-800/90 bg-[#0c1018] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <LayoutGrid className="h-3.5 w-3.5 text-sky-400" />
+              <h4 className="text-xs font-bold text-slate-200">
+                Kustomisasi Panel Dashboard
+              </h4>
+              {hiddenPanels.length > 0 && (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+                  {hiddenPanels.length} disembunyikan
+                </span>
+              )}
+            </div>
+            {hiddenPanels.length > 0 && (
+              <button
+                type="button"
+                onClick={onResetHiddenPanels}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Tampilkan Semua
+              </button>
+            )}
+          </div>
+          <p className="mt-0.5 text-[11px] text-slate-400">
+            Sembunyikan panel yang jarang dipakai agar dashboard lebih ringkas &amp; cepat.
+          </p>
+
+          <div className="mt-3 grid max-h-48 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+            {DASHBOARD_PANELS.map((panel) => {
+              const hidden = hiddenPanels.includes(panel.id);
+              return (
+                <button
+                  key={panel.id}
+                  type="button"
+                  onClick={() => onToggleHiddenPanel(panel.id)}
+                  title={panel.description}
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
+                    hidden
+                      ? 'border-slate-800/80 bg-slate-950/60 text-slate-500'
+                      : 'border-slate-700/80 bg-slate-900/90 text-slate-200 hover:border-slate-600'
+                  }`}
+                >
+                  <span className={hidden ? 'truncate line-through' : 'truncate'}>
+                    {panel.label}
+                  </span>
+                  {hidden ? (
+                    <EyeOff className="h-3 w-3 shrink-0 text-slate-500" />
+                  ) : (
+                    <Eye className="h-3 w-3 shrink-0 text-emerald-400" />
+                  )}
                 </button>
               );
             })}

@@ -204,6 +204,21 @@ rules_version = '2';
 //   - teams: list (required, <= 100 items)
 //   - updatedAt: timestamp (required, UTC)
 //
+// Collection: user_preferences
+// Document ID: fixed allowlist containing only 'default'
+// Access:
+//   - read: owner only (`prefId == 'default'`)
+//   - create, update: owner only; `prefId == 'default'` and strict 5-field
+//     schema validation
+//   - delete: denied
+// Fields (5 required; no extraneous fields allowed):
+//   - hiatusGames: list (required, <= 3 items)
+//   - customQuickLinks: list (required, <= 30 items)
+//   - quickLinkOverrides: map (required, exact keys 'hiddenIds' and 'edited';
+//     `hiddenIds` list <= 50 items, `edited` map <= 50 entries)
+//   - hiddenPanels: list (required, <= 20 items)
+//   - updatedAt: timestamp (required, UTC)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -721,6 +736,34 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidUserPreferences(prefId, data) {
+      let requiredFields = [
+        'hiatusGames',
+        'customQuickLinks',
+        'quickLinkOverrides',
+        'hiddenPanels',
+        'updatedAt'
+      ];
+
+      return prefId == 'default' &&
+        hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.hiatusGames is list &&
+        data.hiatusGames.size() <= 3 &&
+        data.customQuickLinks is list &&
+        data.customQuickLinks.size() <= 30 &&
+        data.quickLinkOverrides is map &&
+        data.quickLinkOverrides.keys().hasOnly(['hiddenIds', 'edited']) &&
+        data.quickLinkOverrides.keys().hasAll(['hiddenIds', 'edited']) &&
+        data.quickLinkOverrides.hiddenIds is list &&
+        data.quickLinkOverrides.hiddenIds.size() <= 50 &&
+        data.quickLinkOverrides.edited is map &&
+        data.quickLinkOverrides.edited.size() <= 50 &&
+        data.hiddenPanels is list &&
+        data.hiddenPanels.size() <= 20 &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -894,6 +937,19 @@ service cloud.firestore {
 
       allow delete: if isOwner() &&
         isValidGameId(gameId);
+    }
+
+    // User preferences collection: single-owner read/create/update for synced
+    // personal UI preferences (hiatus games, quick links, hidden panels).
+    // Restricted to the single 'default' document ID; delete denied.
+    // Supports: onSnapshot(doc(db, 'user_preferences', 'default')) and setDoc (upsert).
+    match /user_preferences/{prefId} {
+      allow read: if isOwner() && prefId == 'default';
+
+      allow create, update: if isOwner() &&
+        isValidUserPreferences(prefId, request.resource.data);
+
+      allow delete: if false;
     }
 
     // Default deny for all other collections and subcollections

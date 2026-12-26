@@ -1,0 +1,133 @@
+'use client';
+
+import { GachaPlannerPanel } from '@/components/GachaPlannerPanel';
+import { PrefarmTrackerPanel } from '@/components/PrefarmTrackerPanel';
+import { PullHistoryPanel } from '@/components/PullHistoryPanel';
+import { RedeemCodesPanel } from '@/components/RedeemCodesPanel';
+import { DashboardPanelId, isPanelVisible } from '@/lib/dashboardLayout';
+import {
+  GachaPlan,
+  GachaPlanFormValues,
+  GameEvent,
+  GameId,
+  PrefarmItem,
+  PrefarmPlan,
+  PrefarmPlanFormValues,
+  PullHistoryEntry,
+  PullHistoryFormValues,
+  RedeemCode,
+  RedeemCodeFormValues,
+} from '@/types/event';
+
+interface PlannerSectionProps {
+  now: number;
+  selectedGames: GameId[];
+  hiddenPanels: DashboardPanelId[];
+  events: GameEvent[];
+  redeemCodes: RedeemCode[];
+  redeemCodesError: string | null;
+  onAddRedeemCode: (values: RedeemCodeFormValues) => Promise<void>;
+  onToggleRedeemClaimed: (item: RedeemCode) => Promise<void>;
+  onDeleteRedeemCode: (id: string) => Promise<void>;
+  gachaPlans: GachaPlan[];
+  gachaPlansError: string | null;
+  onAddGachaPlan: (values: GachaPlanFormValues) => Promise<void>;
+  onUpdateGachaPlan: (
+    id: string,
+    values: GachaPlanFormValues
+  ) => Promise<void>;
+  onDeleteGachaPlan: (id: string) => Promise<void>;
+  prefarmPlans: PrefarmPlan[];
+  prefarmError: string | null;
+  onAddPrefarmPlan: (values: PrefarmPlanFormValues) => Promise<void>;
+  onUpdatePrefarmItems: (
+    plan: PrefarmPlan,
+    items: PrefarmItem[]
+  ) => Promise<void>;
+  onDeletePrefarmPlan: (id: string) => Promise<void>;
+  pullHistory: PullHistoryEntry[];
+  pullHistoryError: string | null;
+  onAddPullEntry: (values: PullHistoryFormValues) => Promise<void>;
+  onImportPullEntries: (items: PullHistoryFormValues[]) => Promise<number>;
+  onDeletePullEntry: (id: string) => Promise<void>;
+}
+
+export function PlannerSection({
+  now,
+  selectedGames,
+  hiddenPanels,
+  events,
+  redeemCodes,
+  redeemCodesError,
+  onAddRedeemCode,
+  onToggleRedeemClaimed,
+  onDeleteRedeemCode,
+  gachaPlans,
+  gachaPlansError,
+  onAddGachaPlan,
+  onUpdateGachaPlan,
+  onDeleteGachaPlan,
+  prefarmPlans,
+  prefarmError,
+  onAddPrefarmPlan,
+  onUpdatePrefarmItems,
+  onDeletePrefarmPlan,
+  pullHistory,
+  pullHistoryError,
+  onAddPullEntry,
+  onImportPullEntries,
+  onDeletePullEntry,
+}: PlannerSectionProps) {
+  return (
+    <>
+      {isPanelVisible('redeem_codes', hiddenPanels) && (
+        <RedeemCodesPanel
+          codes={redeemCodes}
+          selectedGames={selectedGames}
+          now={now}
+          error={redeemCodesError}
+          onAddCode={onAddRedeemCode}
+          onToggleClaimed={onToggleRedeemClaimed}
+          onDeleteCode={onDeleteRedeemCode}
+        />
+      )}
+
+      {isPanelVisible('gacha_planner', hiddenPanels) && (
+        <GachaPlannerPanel
+          plans={gachaPlans}
+          events={events}
+          selectedGames={selectedGames}
+          now={now}
+          error={gachaPlansError}
+          onAddPlan={onAddGachaPlan}
+          onUpdatePlan={onUpdateGachaPlan}
+          onDeletePlan={onDeleteGachaPlan}
+        />
+      )}
+
+      {isPanelVisible('prefarm_tracker', hiddenPanels) && (
+        <PrefarmTrackerPanel
+          plans={prefarmPlans}
+          selectedGames={selectedGames}
+          now={now}
+          error={prefarmError}
+          onAddPlan={onAddPrefarmPlan}
+          onUpdateItems={onUpdatePrefarmItems}
+          onDeletePlan={onDeletePrefarmPlan}
+        />
+      )}
+
+      {isPanelVisible('pull_history', hiddenPanels) && (
+        <PullHistoryPanel
+          entries={pullHistory}
+          selectedGames={selectedGames}
+          now={now}
+          error={pullHistoryError}
+          onAddEntry={onAddPullEntry}
+          onImportEntries={onImportPullEntries}
+          onDeleteEntry={onDeletePullEntry}
+        />
+      )}
+    </>
+  );
+}

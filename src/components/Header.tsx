@@ -9,16 +9,30 @@ import {
   LogOut,
   Plus,
   RotateCcw,
+  Search,
   Settings2,
   ShieldAlert,
   UserCircle2,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { PwaInstallButton } from '@/components/PwaInstallButton';
+import { useLiveSecond } from '@/hooks/useClock';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
 import { formatWibClock } from '@/lib/time';
 import { GameId, ScraperStatus } from '@/types/event';
+
+function WibClockText({ fallbackNow }: { fallbackNow: number }) {
+  const liveNow = useLiveSecond(fallbackNow, fallbackNow > 0);
+  return (
+    <span
+      className="font-mono text-[11px] text-slate-300"
+      suppressHydrationWarning
+    >
+      {liveNow > 0 ? formatWibClock(liveNow) : 'Memuat waktu WIB...'}
+    </span>
+  );
+}
 
 interface HeaderProps {
   now: number;
@@ -31,6 +45,7 @@ interface HeaderProps {
   onSignOut: () => void;
   scraperStatuses: Record<GameId, ScraperStatus | null>;
   onOpenScraperStatus: () => void;
+  onOpenCommandPalette: () => void;
   onOpenProfile: () => void;
   onOpenSettings: () => void;
   onAddClick: () => void;
@@ -48,6 +63,7 @@ export function Header({
   onSignOut,
   scraperStatuses,
   onOpenScraperStatus,
+  onOpenCommandPalette,
   onOpenProfile,
   onOpenSettings,
   onAddClick,
@@ -87,12 +103,7 @@ export function Header({
               Game Event Calendar
             </h1>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
-              <span
-                className="font-mono text-[11px] text-slate-300"
-                suppressHydrationWarning
-              >
-                {now > 0 ? formatWibClock(now) : 'Memuat waktu WIB...'}
-              </span>
+              <WibClockText fallbackNow={now} />
               <span className="hidden text-slate-600 sm:inline">•</span>
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -144,6 +155,20 @@ export function Header({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-open-command-palette"
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-2 text-xs font-medium text-slate-300 transition hover:border-sky-500/45 hover:bg-slate-800 hover:text-white"
+            title="Cari cepat event, karakter, kode, atau aksi (Ctrl+K / Cmd+K)"
+          >
+            <Search className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden md:inline">Cari Cepat</span>
+            <kbd className="hidden rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline">
+              Ctrl+K
+            </kbd>
+          </button>
+
           <PwaInstallButton />
 
           {isFirebaseConfigured && !authLoading && (
