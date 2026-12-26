@@ -141,7 +141,15 @@ test('mergeGameMetaGuide preserves existing builds when incoming import omits bu
   assert.equal(varesa.tier, 'T0.5');
 });
 
-test('buildPrydwenExtractorSnippet includes target game slug', () => {
-  assert.ok(buildPrydwenExtractorSnippet('endfield').includes('arknights-endfield'));
-  assert.ok(buildPrydwenExtractorSnippet('silver_palace').includes('silver-palace'));
+test('buildPrydwenExtractorSnippet includes target game slug and mode config', () => {
+  const full = buildPrydwenExtractorSnippet('endfield', 'tier_and_builds');
+  assert.ok(full.includes('arknights-endfield'));
+  assert.ok(full.includes('FETCH_BUILDS_LIMIT = 25'));
+
+  const single = buildPrydwenExtractorSnippet('silver_palace', 'single_character');
+  assert.ok(single.includes('silver-palace'));
+  assert.ok(single.includes("MODE = 'single_character'"));
+
+  const tierOnly = buildPrydwenExtractorSnippet('genshin', 'tier_only');
+  assert.ok(tierOnly.includes('FETCH_BUILDS_LIMIT = 0'));
 });

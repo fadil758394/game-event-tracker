@@ -13,6 +13,7 @@ import {
 import { GAMES } from '@/lib/games';
 import {
   ParsedMetaImport,
+  PrydwenExtractorMode,
   buildPrydwenExtractorSnippet,
   getPrydwenCharactersUrl,
   getPrydwenTeamUrl,
@@ -40,12 +41,17 @@ export function MetaImportModal({
   const game = GAMES[gameId];
   const [jsonInput, setJsonInput] = useState('');
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [extractorMode, setExtractorMode] =
+    useState<PrydwenExtractorMode>('tier_and_builds');
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [copiedExport, setCopiedExport] = useState(false);
   const [importing, setImporting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const snippet = useMemo(() => buildPrydwenExtractorSnippet(gameId), [gameId]);
+  const snippet = useMemo(
+    () => buildPrydwenExtractorSnippet(gameId, extractorMode),
+    [gameId, extractorMode]
+  );
 
   const parsedPreview = useMemo(() => {
     if (!jsonInput.trim()) return null;
@@ -109,8 +115,8 @@ export function MetaImportModal({
               Import dari Prydwen.gg / JSON ({game.name})
             </h3>
             <p className="mt-0.5 text-xs text-slate-400">
-              Ambil daftar karakter &amp; tier langsung dari browser pribadi Anda,
-              atau salin/impor backup JSON.
+              Ambil daftar karakter, tier, tim, &amp; build langsung dari browser
+              pribadi Anda, atau unggah file backup JSON.
             </p>
           </div>
           <button
@@ -148,6 +154,39 @@ export function MetaImportModal({
                   </>
                 )}
               </button>
+            </div>
+
+            {/* Mode Snippet */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    id: 'tier_and_builds',
+                    label: 'Tier List + Top 25 Build & Tim (Disarankan)',
+                  },
+                  {
+                    id: 'single_character',
+                    label: '1 Halaman Karakter (Build Lengkap)',
+                  },
+                  {
+                    id: 'tier_only',
+                    label: 'Tier List Saja (Instan)',
+                  },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setExtractorMode(opt.id)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    extractorMode === opt.id
+                      ? 'border-sky-300/60 bg-sky-500/25 text-sky-100'
+                      : 'border-sky-500/20 bg-slate-950/50 text-sky-200/70 hover:text-sky-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
             <ol className="list-decimal space-y-1 pl-4 text-sky-100/90">
