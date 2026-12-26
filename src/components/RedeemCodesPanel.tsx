@@ -3,6 +3,8 @@
 import { FormEvent, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
   Gift,
@@ -37,6 +39,7 @@ export function RedeemCodesPanel({
   onToggleClaimed,
   onDeleteCode,
 }: RedeemCodesPanelProps) {
+  const [expanded, setExpanded] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [showClaimed, setShowClaimed] = useState(true);
   const [autoMarkClaimed, setAutoMarkClaimed] = useState(true);
@@ -155,22 +158,35 @@ export function RedeemCodesPanel({
       aria-labelledby="redeem-codes-heading"
       className="rounded-2xl border border-slate-800/80 bg-[#11151f] p-4 sm:p-5"
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-300">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 ${
+          expanded ? 'mb-4' : ''
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        >
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-300">
             <Gift className="h-4 w-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h2
                 id="redeem-codes-heading"
                 className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
               >
                 Redeem Code Tracker
               </h2>
-              {unclaimedCount > 0 && (
+              {unclaimedCount > 0 ? (
                 <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
                   {unclaimedCount} belum diklaim
+                </span>
+              ) : (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+                  Semua diklaim
                 </span>
               )}
             </div>
@@ -178,52 +194,75 @@ export function RedeemCodesPanel({
               1-klik salin &amp; klaim, atau paste beberapa kode livestream sekaligus
             </p>
           </div>
-        </div>
+        </button>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 text-[11px] text-slate-300">
-            <input
-              type="checkbox"
-              checked={autoMarkClaimed}
-              onChange={(e) => setAutoMarkClaimed(e.target.checked)}
-              className="h-3.5 w-3.5 accent-emerald-400"
-            />
-            <span>Auto-tandai saat klaim</span>
-          </label>
+          {expanded && (
+            <>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 text-[11px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={autoMarkClaimed}
+                  onChange={(e) => setAutoMarkClaimed(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-emerald-400"
+                />
+                <span>Auto-tandai saat klaim</span>
+              </label>
 
-          {quickClaimableCodes.length > 1 && (
-            <button
-              type="button"
-              onClick={handleClaimAll}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
-              title="Buka tab klaim resmi untuk maksimal 5 kode belum diklaim sekaligus"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>
-                Klaim Semua ({Math.min(5, quickClaimableCodes.length)})
-              </span>
-            </button>
+              {quickClaimableCodes.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleClaimAll}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+                  title="Buka tab klaim resmi untuk maksimal 5 kode belum diklaim sekaligus"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>
+                    Klaim Semua ({Math.min(5, quickClaimableCodes.length)})
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowClaimed((v) => !v)}
+                className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
+              >
+                {showClaimed ? 'Sembunyikan diklaim' : 'Tampilkan diklaim'}
+              </button>
+
+              <button
+                id="btn-add-redeem-code"
+                type="button"
+                onClick={() => setFormOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/35 transition hover:bg-amber-500/30"
+              >
+                {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                <span>{formOpen ? 'Tutup Form' : 'Tambah Kode'}</span>
+              </button>
+            </>
           )}
 
           <button
+            id="btn-toggle-redeem-codes"
             type="button"
-            onClick={() => setShowClaimed((v) => !v)}
-            className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            aria-label={expanded ? 'Lipat Redeem Code Tracker' : 'Buka Redeem Code Tracker'}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
           >
-            {showClaimed ? 'Sembunyikan diklaim' : 'Tampilkan diklaim'}
-          </button>
-
-          <button
-            id="btn-add-redeem-code"
-            type="button"
-            onClick={() => setFormOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/35 transition hover:bg-amber-500/30"
-          >
-            {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            <span>{formOpen ? 'Tutup Form' : 'Tambah Kode'}</span>
+            <span>{expanded ? 'Lipat' : 'Buka'}</span>
+            {expanded ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
           </button>
         </div>
       </div>
+
+      {expanded && (
+        <>
 
       {error && (
         <div
@@ -460,6 +499,8 @@ export function RedeemCodesPanel({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </section>
   );

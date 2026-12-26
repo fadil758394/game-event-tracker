@@ -39,7 +39,7 @@ import { TodayFocusStrip } from '@/components/TodayFocusStrip';
 import { XFeedPanel } from '@/components/XFeedPanel';
 import { useAuth } from '@/hooks/useAuth';
 import { useBrowserAlerts } from '@/hooks/useBrowserAlerts';
-import { useMinuteClock } from '@/hooks/useClock';
+import { useLiveSecond } from '@/hooks/useClock';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
 import { useDailyStreak } from '@/hooks/useDailyStreak';
 import { useDailySync } from '@/hooks/useDailySync';
@@ -111,9 +111,8 @@ export default function HomePage() {
     clearAuthError,
   } = useAuth();
 
-  // Clock level dashboard bertempo 60 detik agar tidak memicu re-render 15+ panel tiap detik.
-  // Komponen countdown detik (Header, PriorityPanel, DailyResetPanel) memakai useLiveSecond lokal.
-  const now = useMinuteClock(60_000);
+  // Real-time 1-second ticker agar seluruh countdown di semua panel berjalan live setiap detik
+  const now = useLiveSecond(0, true);
 
   const {
     hiatusGames,

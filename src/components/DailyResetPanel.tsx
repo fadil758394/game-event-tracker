@@ -11,7 +11,6 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { useLiveSecond } from '@/hooks/useClock';
 import { computeLiveStamina } from '@/hooks/useDailySync';
 import { GAMES, GAME_ORDER } from '@/lib/games';
 import {
@@ -65,12 +64,11 @@ export function DailyResetPanel({
   onRefreshSync,
 }: DailyResetPanelProps) {
   const [expanded, setExpanded] = useState(false);
-  const liveNow = useLiveSecond(now, now > 0);
 
-  const dailyWindow = getDailyResetWindow(liveNow);
-  const weeklyWindow = getWeeklyResetWindow(liveNow);
-  const dailyCountdown = getCountdown(dailyWindow.nextResetMs, liveNow);
-  const weeklyCountdown = getCountdown(weeklyWindow.nextResetMs, liveNow);
+  const dailyWindow = getDailyResetWindow(now);
+  const weeklyWindow = getWeeklyResetWindow(now);
+  const dailyCountdown = getCountdown(dailyWindow.nextResetMs, now);
+  const weeklyCountdown = getCountdown(weeklyWindow.nextResetMs, now);
 
   const visibleTasks = RESET_TASKS.filter((task) =>
     selectedGames.includes(task.gameId)
@@ -107,9 +105,7 @@ export function DailyResetPanel({
   const visibleGameIds = GAME_ORDER.filter((id) => selectedGames.includes(id));
 
   const cooldownRemainingMs =
-    syncData && liveNow > 0
-      ? Math.max(0, syncData.nextAllowedSyncAt - liveNow)
-      : 0;
+    syncData && now > 0 ? Math.max(0, syncData.nextAllowedSyncAt - now) : 0;
   const inCooldown = cooldownRemainingMs > 0;
   const cooldownMin = Math.ceil(cooldownRemainingMs / 60000);
 
@@ -166,7 +162,7 @@ export function DailyResetPanel({
 
         {info?.status === 'ok' && info.stamina ? (
           (() => {
-            const live = computeLiveStamina(info.stamina, liveNow);
+            const live = computeLiveStamina(info.stamina, now);
             const isNearCap = live.percent >= 90;
             return (
               <div className="space-y-1.5">
@@ -206,7 +202,7 @@ export function DailyResetPanel({
                   >
                     {live.isFull || !info.stamina.fullAtMs
                       ? '⚠️ Sudah penuh (Overcap)!'
-                      : `Penuh ${formatWibTime(info.stamina.fullAtMs, liveNow)} (${getCountdown(info.stamina.fullAtMs, liveNow).label})`}
+                      : `Penuh ${formatWibTime(info.stamina.fullAtMs, now)} (${getCountdown(info.stamina.fullAtMs, now).label})`}
                   </span>
                   {info.stamina.reserve && info.stamina.reserve.current > 0 && (
                     <span className="font-mono text-purple-300">
