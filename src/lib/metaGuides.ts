@@ -589,10 +589,32 @@ export function buildPrydwenExtractorSnippet(gameId: GameId): string {
     teams: []
   };
   const json = JSON.stringify(payload, null, 2);
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(json).then(() => console.log('Berhasil salin ' + payload.characters.length + ' karakter ke clipboard!'));
-  } else {
-    console.log(json);
+  let copied = false;
+  if (typeof copy === 'function') {
+    try {
+      copy(json);
+      copied = true;
+      console.log('Berhasil salin ' + payload.characters.length + ' karakter ke clipboard! Tinggal Paste di web Anda.');
+    } catch {}
+  }
+  if (!copied) {
+    const downloadFallback = () => {
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'prydwen-' + slug + '.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      console.log('File prydwen-' + slug + '.json terunduh (' + payload.characters.length + ' karakter). Upload file tersebut di modal Import.');
+    };
+    if (navigator.clipboard?.writeText && document.hasFocus()) {
+      navigator.clipboard.writeText(json)
+        .then(() => console.log('Berhasil salin ' + payload.characters.length + ' karakter ke clipboard!'))
+        .catch(downloadFallback);
+    } else {
+      downloadFallback();
+    }
   }
   return payload;
 })();`;

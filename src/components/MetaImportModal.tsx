@@ -184,37 +184,54 @@ export function MetaImportModal({
                 </span>
               </li>
               <li>
-                Buka DevTools Console (<kbd className="rounded bg-slate-900 px-1 py-0.5 font-mono text-[10px]">F12</kbd> → tab <strong>Console</strong>), paste snippet yang disalin, lalu tekan <strong>Enter</strong>.
+                Buka DevTools Console (<kbd className="rounded bg-slate-900 px-1 py-0.5 font-mono text-[10px]">F12</kbd> → tab <strong>Console</strong>). Jika Chrome meminta izin paste, ketik <code className="rounded bg-slate-900 px-1 py-0.5 font-mono text-[10px]">allow pasting</code> lalu Enter, kemudian paste snippet &amp; tekan <strong>Enter</strong>.
               </li>
               <li>
-                JSON otomatis tersalin ke clipboard Anda — tinggal <strong>Paste</strong> di kotak bawah lalu klik <strong>Terapkan Import</strong>.
+                JSON otomatis tersalin ke clipboard (atau terunduh sebagai file <code className="font-mono">.json</code>) — tinggal <strong>Paste</strong> atau klik <strong>Upload .json</strong> di bawah lalu klik <strong>Terapkan Import</strong>.
               </li>
             </ol>
           </div>
 
           {/* Paste JSON textarea */}
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <label className="font-semibold text-slate-300">
                 Paste JSON Meta Guide (Karakter &amp; Tim)
               </label>
-              <button
-                type="button"
-                onClick={handleExportJson}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
-              >
-                {copiedExport ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-400" />
-                    JSON Saat Ini Tersalin
-                  </>
-                ) : (
-                  <>
-                    <Download className="h-3 w-3" />
-                    Salin Export JSON ({game.shortName})
-                  </>
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20">
+                  <Upload className="h-3 w-3" />
+                  Upload .json
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      file.text().then((txt) => setJsonInput(txt)).catch(() => {});
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  {copiedExport ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-400" />
+                      JSON Saat Ini Tersalin
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-3 w-3" />
+                      Salin Export JSON ({game.shortName})
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
             <textarea
               rows={8}
