@@ -574,9 +574,29 @@ export function buildPrydwenExtractorSnippet(
     'Main DPS','Sub-DPS','Sub DPS','Crit DPS','Anomaly DPS','DPS',
     'Amplifier','Support','Sustain','Healer','Stun','Tank','Debuffer','Specialist'
   ];
+  const SKIP_IDS = new Set([
+    'rarity','element','weapon','path','role','class','attribute','faction','type','all'
+  ]);
 
   const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
   const slugify = (s) => clean(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const titleFromSlug = (s) => s.split('-').filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+
+  // Gabungkan semua text node dengan spasi agar "Danica" + "Electro" tidak menempel jadi "DanicaElectro"
+  const spacedText = (el) => {
+    if (!el) return '';
+    const parts = [];
+    const walk = (node) => {
+      if (node.nodeType === 3) {
+        const t = clean(node.nodeValue);
+        if (t) parts.push(t);
+      } else if (node.nodeType === 1 && node.tagName !== 'SCRIPT' && node.tagName !== 'STYLE') {
+        for (const ch of node.childNodes) walk(ch);
+      }
+    };
+    walk(el);
+    return parts.join(' ');
+  };
 
   const normTier = (raw) => {
     const t = clean(raw).toUpperCase().replace(/\\s+/g, '');
@@ -589,9 +609,7 @@ export function buildPrydwenExtractorSnippet(
   const detectElement = (text) => {
     const low = (text || '').toLowerCase();
     for (const el of ELEMENTS) {
-      if (new RegExp('\\\\b' + el.toLowerCase() + '\\\\b').test(low) || low.includes('/' + el.toLowerCase()) || low.includes('_' + el.toLowerCase())) {
-        return el;
-      }
+      if (low.includes(el.toLowerCase())) return el;
     }
     return 'Unknown';
   };
@@ -607,11 +625,68 @@ export function buildPrydwenExtractorSnippet(
     return '';
   };
 
-  const detectRarity = (el) => {
-    const html = (el.outerHTML || '').toLowerCase();
-    if (/rarity[-_\\s]?6|6[-_\\s]?star|orange/.test(html)) return 6;
-    if (/rarity[-_\\s]?4|4[-_\\s]?star|purple|violet|sr\\b/.test(html)) return 4;
+  const detectRarity = (text) => {
+    const low = (text || '').toLowerCase();
+    if (/rarity[-_\\s]?6|6[-_\\s]?star|orange/.test(low)) return 6;
+    if (/rarity[-_\\s]?4|4[-_\\s]?star|purple|violet/.test(low)) return 4;
+    if (/rarity[-_\\s]?5|5[-_\\s]?star|gold|amber/.test(low)) return 5;
     return slug === 'arknights-endfield' ? 6 : 5;
+  };
+
+  // Scan JSON tertanam di Next.js RSC (self.__next_f) dari HTML mentah
+  const extractNextFText = (html) => {
+    const chunks = [];
+    const re = /__next_f\\.push\\(\\[\\d+,"((?:\\\\.|[^"\\\\])*)"\\]\\)/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      try {
+        chunks.push(JSON.parse('"' + m[1] + '"'));
+      } catch {}
+    }
+    return chunks.join('\\n');
+  };
+
+  const pickStringsFromRsc = (rsc, keyNames, maxItems = 6) => {
+    const out = [];
+    for (const key of keyNames) {
+      const re = new RegExp('"' + key + '"\\\\s*:\\\\s*(\\\\[[\\\\s\\\\S]{2,2000}?\\\\]|"[^"]{2,120}")', 'gi');
+      let m;
+      while ((m = re.exec(rsc)) !== null) {
+        const raw = m[1];
+        if (raw.startsWith('"')) {
+          try {
+            const val = clean(JSON.parse(raw));
+            if (val && val.length <= 100 && !out.includes(val)) out.push(val);
+          } catch {}
+        } else {
+          const nameRe = /"(?:name|title|label|set|weapon|stat)"\\s*:\\s*"([^"]{2,90})"/gi;
+          let nm;
+          let foundObj = false;
+          while ((nm = nameRe.exec(raw)) !== null) {
+            foundObj = true;
+            const val = clean(nm[1]);
+            if (val && !out.includes(val)) out.push(val);
+            if (out.length >= maxItems) return out;
+          }
+          if (!foundObj) {
+            try {
+              const arr = JSON.parse(raw);
+              if (Array.isArray(arr)) {
+                for (const item of arr) {
+                  if (typeof item === 'string') {
+                    const val = clean(item);
+                    if (val && val.length <= 90 && !out.includes(val)) out.push(val);
+                  }
+                  if (out.length >= maxItems) return out;
+                }
+              }
+            } catch {}
+          }
+        }
+        if (out.length >= maxItems) return out;
+      }
+    }
+    return out;
   };
 
   const findTierAndRole = (card) => {
@@ -633,11 +708,10 @@ export function buildPrydwenExtractorSnippet(
         if (attrTier !== 'Unranked') tier = attrTier;
       }
 
-      // Cek heading/label tier di child awal container baris
       if (tier === 'Unranked') {
         const labelEl = cur.querySelector?.(':scope > div:first-child, :scope > h2, :scope > h3, :scope > [class*="tier"], :scope > [class*="rating"]');
         if (labelEl && !labelEl.contains(card)) {
-          const lt = clean(labelEl.textContent);
+          const lt = spacedText(labelEl);
           if (lt.length <= 40) {
             const t = normTier(lt);
             if (t !== 'Unranked') tier = t;
@@ -645,18 +719,16 @@ export function buildPrydwenExtractorSnippet(
         }
       }
 
-      // Cek previous sibling (misal heading T0.5 tepat sebelum grid kartu)
       if (tier === 'Unranked' && cur.previousElementSibling) {
-        const prevTxt = clean(cur.previousElementSibling.textContent);
+        const prevTxt = spacedText(cur.previousElementSibling);
         if (prevTxt.length <= 50) {
           const t = normTier(prevTxt);
           if (t !== 'Unranked') tier = t;
         }
       }
 
-      // Cek kolom role di sibling heading terdekat
       if (!role && cur.previousElementSibling) {
-        const prevTxt = clean(cur.previousElementSibling.textContent);
+        const prevTxt = spacedText(cur.previousElementSibling);
         if (prevTxt.length <= 40) {
           const r = detectRole(prevTxt);
           if (r) role = r;
@@ -666,30 +738,31 @@ export function buildPrydwenExtractorSnippet(
       if (tier !== 'Unranked' && role) break;
       cur = cur.parentElement;
     }
-    return { tier, role: role || 'DPS' };
+    return { tier, role };
   };
 
-  const extractBuildFromDoc = (doc, fallbackName, fallbackSlug) => {
+  const extractBuildFromHtml = (html, doc, fallbackName, fallbackSlug) => {
+    const rsc = extractNextFText(html);
     const h1 = clean(doc.querySelector('h1')?.textContent || fallbackName);
-    const name = h1.replace(/\\s*(Build|and Guide|Best Build|Guide|\\|.*).*$/i, '').trim() || fallbackName;
-    const bodyText = clean(doc.body?.innerText || '');
+    const name = h1.replace(/\\s*(Build|and Guide|Best Build|Guide|\\|.*).*$/i, '').trim() || fallbackName || titleFromSlug(fallbackSlug);
     const metaDesc = doc.querySelector('meta[name="description"]')?.getAttribute('content') || '';
-    const element = detectElement(metaDesc + ' ' + bodyText.slice(0, 600));
-    const role = detectRole(metaDesc + ' ' + bodyText.slice(0, 600)) || 'DPS';
-    const rarityMatch = (metaDesc + ' ' + bodyText.slice(0, 400)).match(/([456])[-\\s]?star/i);
-    const rarity = rarityMatch ? Number(rarityMatch[1]) : (slug === 'arknights-endfield' ? 6 : 5);
+    const topText = spacedText(doc.querySelector('main') || doc.body).slice(0, 1200);
 
-    const pickListNearHeading = (pattern, maxItems = 6) => {
+    const element = detectElement(metaDesc + ' ' + topText);
+    const role = detectRole(metaDesc + ' ' + topText) || 'DPS';
+    const rarity = detectRarity(metaDesc + ' ' + topText);
+
+    const pickListNearHeading = (pattern, maxItems = 5) => {
       const headings = Array.from(doc.querySelectorAll('h1,h2,h3,h4,h5,strong,button,[class*="title"],[class*="header"]'));
       const out = [];
       for (const h of headings) {
-        const ht = clean(h.textContent);
+        const ht = spacedText(h);
         if (!ht || ht.length > 60 || !pattern.test(ht)) continue;
         const box = h.closest('section,article,div[class*="card"],div[class*="box"],div[class*="build"],div[class*="grid"]') || h.parentElement?.parentElement;
         if (!box) continue;
         const candidates = Array.from(box.querySelectorAll('li, [class*="name"], [class*="title"], strong, b, td:first-child'));
         for (const el of candidates) {
-          const t = clean(el.textContent);
+          const t = spacedText(el);
           if (!t || t.length < 2 || t.length > 90 || pattern.test(t)) continue;
           if (/^(best|recommended|notes|description|solo|team|\\d+%)$/i.test(t)) continue;
           if (!out.includes(t)) out.push(t);
@@ -699,19 +772,26 @@ export function buildPrydwenExtractorSnippet(
       return out;
     };
 
-    const weapons = pickListNearHeading(/weapon|light cone|motive|best.*cone/i, 5);
-    const sets = pickListNearHeading(/artifact|relic|planar|gear set|implement|epiphany/i, 5);
-    const mainStats = pickListNearHeading(/main stat/i, 5);
-    const substats = pickListNearHeading(/substat/i, 6);
+    let weapons = pickStringsFromRsc(rsc, ['weapons', 'lightCones', 'cones', 'motives', 'bestWeapons'], 5);
+    if (weapons.length === 0) weapons = pickListNearHeading(/weapon|light cone|motive|best.*cone/i, 5);
 
+    let sets = pickStringsFromRsc(rsc, ['artifacts', 'relics', 'planars', 'sets', 'gearSets', 'implements', 'epiphanies'], 5);
+    if (sets.length === 0) sets = pickListNearHeading(/artifact|relic|planar|gear set|implement|epiphany/i, 5);
+
+    let mainStats = pickStringsFromRsc(rsc, ['mainStats', 'main_stats'], 5);
+    if (mainStats.length === 0) mainStats = pickListNearHeading(/main stat/i, 5);
+
+    let substats = pickStringsFromRsc(rsc, ['substats', 'subStats', 'sub_stats'], 6);
+    if (substats.length === 0) substats = pickListNearHeading(/substat/i, 6);
+
+    const fullText = spacedText(doc.querySelector('main') || doc.body);
     let skillPriority = '';
-    const skillMatch = bodyText.match(/(?:Skill|Talent|Trace)\\s*Priority[:\\s]+([^\\n.]{4,140})/i);
+    const skillMatch = fullText.match(/(?:Skill|Talent|Trace)\\s*Priority[:\\s]+([^\\n.]{4,140})/i);
     if (skillMatch) skillPriority = clean(skillMatch[1]);
 
     const img = doc.querySelector('img[src*="/characters/"], img[alt*="' + name + '"]');
     const imageUrl = img?.src?.startsWith('http') ? img.src : '';
 
-    // Ekstrak tim di halaman karakter bila ada
     const teams = [];
     const teamBoxes = Array.from(doc.querySelectorAll('[class*="team"]')).slice(0, 12);
     const seenTeams = new Set();
@@ -720,9 +800,11 @@ export function buildPrydwenExtractorSnippet(
       if (memberLinks.length < 2 || memberLinks.length > 4) continue;
       const members = [];
       for (const ml of memberLinks) {
-        const mImg = ml.querySelector('img');
-        const mName = clean(mImg?.alt || ml.textContent);
-        if (mName && mName.length <= 40 && !members.some((x) => x.name === mName)) {
+        const href = ml.getAttribute('href') || '';
+        const mm = href.match(new RegExp('/' + slug + '/characters/([^/?#]+)'));
+        if (!mm || SKIP_IDS.has(mm[1].toLowerCase())) continue;
+        const mName = titleFromSlug(mm[1]);
+        if (mName && !members.some((x) => x.name === mName)) {
           members.push({ name: mName, role: 'Member' });
         }
       }
@@ -750,14 +832,7 @@ export function buildPrydwenExtractorSnippet(
         tier: 'Unranked',
         prydwenSlug: fallbackSlug || slugify(name),
         imageUrl,
-        build: {
-          weapons,
-          sets,
-          mainStats,
-          substats,
-          skillPriority,
-          notes: ''
-        }
+        build: { weapons, sets, mainStats, substats, skillPriority, notes: '' }
       },
       teams
     };
@@ -796,10 +871,10 @@ export function buildPrydwenExtractorSnippet(
   };
 
   // Mode 1: Halaman 1 Karakter (/characters/<slug>)
-  const charPageMatch = location.pathname.match(new RegExp('/' + slug + '/characters/([^/?#]+)'));
-  if (MODE === 'single_character' || (charPageMatch && charPageMatch[1] !== 'rarity')) {
+  const charPageMatch = location.pathname.match(new RegExp('/' + slug + '/characters/([^/?#]+)/?$'));
+  if (MODE === 'single_character' || (charPageMatch && !SKIP_IDS.has(charPageMatch[1].toLowerCase()))) {
     const cSlug = charPageMatch ? charPageMatch[1].toLowerCase() : '';
-    const extracted = extractBuildFromDoc(document, cSlug, cSlug);
+    const extracted = extractBuildFromHtml(document.documentElement.outerHTML, document, titleFromSlug(cSlug), cSlug);
     return finish({
       sourceLabel: 'Prydwen.gg (Character Build)',
       sourceVersion: new Date().toISOString().slice(0, 10),
@@ -808,30 +883,35 @@ export function buildPrydwenExtractorSnippet(
     });
   }
 
-  // Mode 2 & 3: Halaman Tier List / Characters / Team Tier List
+  // Mode 2 & 3: Halaman Tier List / Characters
   const links = Array.from(document.querySelectorAll('a[href*="/' + slug + '/characters/"]'));
   const seen = new Map();
 
   for (const a of links) {
     const href = a.getAttribute('href') || '';
-    const m = href.match(new RegExp('/' + slug + '/characters/([^/?#]+)'));
+    const m = href.match(new RegExp('/' + slug + '/characters/([^/?#]+)/?$'));
     if (!m) continue;
     const id = m[1].toLowerCase();
-    if (id === 'rarity' || id === 'element') continue;
+    if (SKIP_IDS.has(id)) continue;
 
+    const cardText = spacedText(a);
     const imgs = Array.from(a.querySelectorAll('img'));
     const portrait = imgs.find((i) => /character|icon|card|avatar/i.test(i.src)) || imgs[0];
-    const rawName = clean(portrait?.alt || a.textContent || id);
-    const name = rawName.replace(/\\b(C[0-6]|E[0-6](?:S[0-5])?|P[0-5]|M[0-6]|NEW|EXPERT|PARTNER)\\b/gi, '').replace(/\\s+/g, ' ').trim();
-    if (!name || name.length > 60) continue;
 
-    const noteMatch = clean(a.textContent).match(/\\b(C[0-6]|E[0-6](?:S[0-5])?|P[0-5]|M[0-6](?:P[0-6])?|Partner|Expert)\\b/i);
+    // Ambil nama bersih: pakai img alt bila pendek & bukan campuran elemen/role, kalau tidak pakai titleFromSlug(id)
+    const altCandidate = clean(portrait?.alt || '');
+    const altDirty = !altCandidate || altCandidate.length > 40 || detectElement(altCandidate) !== 'Unknown' || Boolean(detectRole(altCandidate));
+    const name = altDirty ? titleFromSlug(id) : altCandidate;
+
+    const noteMatch = cardText.match(/\\b(C[0-6]|E[0-6](?:S[0-5])?|P[0-5]|M[0-6](?:P[0-6])?|Partner|Expert)\\b/i);
     const tierNote = noteMatch ? noteMatch[1] : '';
 
-    const elText = imgs.map((i) => (i.alt || '') + ' ' + (i.src || '')).join(' ') + ' ' + (a.className || '');
-    const element = detectElement(elText);
-    const { tier, role } = findTierAndRole(a);
-    const rarity = detectRarity(a);
+    const elSource = cardText + ' ' + imgs.map((i) => (i.alt || '') + ' ' + (i.src || '')).join(' ') + ' ' + (a.className || '');
+    const element = detectElement(elSource);
+    const cardRole = detectRole(cardText);
+    const { tier, role: containerRole } = findTierAndRole(a);
+    const role = cardRole || containerRole || 'DPS';
+    const rarity = detectRarity(a.outerHTML + ' ' + cardText);
 
     const prev = seen.get(id);
     if (!prev || (prev.tier === 'Unranked' && tier !== 'Unranked')) {
@@ -853,7 +933,6 @@ export function buildPrydwenExtractorSnippet(
   const characters = Array.from(seen.values());
   const teamMap = new Map();
 
-  // Jika mode tier_and_builds, ambil detail build & tim untuk Top N karakter (prioritas yang punya Tier)
   if (FETCH_BUILDS_LIMIT > 0 && characters.length > 0) {
     const tierOrder = { T0: 0, 'T0.5': 1, T1: 2, 'T1.5': 3, T2: 4, T3: 5, Unranked: 6 };
     const targets = [...characters]
@@ -870,7 +949,7 @@ export function buildPrydwenExtractorSnippet(
         if (!res.ok) continue;
         const html = await res.text();
         const doc = parser.parseFromString(html, 'text/html');
-        const detail = extractBuildFromDoc(doc, target.name, target.prydwenSlug);
+        const detail = extractBuildFromHtml(html, doc, target.name, target.prydwenSlug);
         if (detail.character.element !== 'Unknown') target.element = detail.character.element;
         if (detail.character.role && target.role === 'DPS') target.role = detail.character.role;
         if (detail.character.rarity) target.rarity = detail.character.rarity;
