@@ -3,8 +3,12 @@
 import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  Check,
+  Copy,
   FileUp,
   Plus,
+  RefreshCw,
+  Sparkles,
   Star,
   Trash2,
   Upload,
@@ -16,6 +20,7 @@ import {
   calculatePityDistribution,
   calculatePullStats,
 } from '@/lib/pullStats';
+import { HSR_POWERSHELL_SCRIPT } from '@/lib/sync/hsrWarp';
 import {
   formatWibShortDate,
   fromWibDateTimeInput,
@@ -74,6 +79,14 @@ const RESULT_BADGE: Record<PullResultType, { label: string; cls: string }> = {
   },
 };
 
+interface HsrSyncSummary {
+  totalPullsScanned: number;
+  savedCount: number;
+  duplicateCount: number;
+  currentPityByBanner: Record<PullBannerType, number>;
+  uid: string | null;
+}
+
 export function PullHistoryPanel({
   entries,
   selectedGames,
@@ -85,6 +98,15 @@ export function PullHistoryPanel({
 }: PullHistoryPanelProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [hsrSyncOpen, setHsrSyncOpen] = useState(false);
+  const [hsrWarpUrl, setHsrWarpUrl] = useState('');
+  const [hsrSyncing, setHsrSyncing] = useState(false);
+  const [hsrScriptCopied, setHsrScriptCopied] = useState(false);
+  const [hsrSyncError, setHsrSyncError] = useState<string | null>(null);
+  const [hsrSyncSummary, setHsrSyncSummary] = useState<HsrSyncSummary | null>(
+    null
+  );
+
   const [importGameId, setImportGameId] = useState<GameId>(
     selectedGames[0] ?? 'genshin'
   );
@@ -143,6 +165,7 @@ export function PullHistoryPanel({
 
   const openForm = () => {
     setImportOpen(false);
+    setHsrSyncOpen(false);
     setGameId(selectedGames[0] ?? 'genshin');
     setPulledAtInput(now > 0 ? toWibDateTimeInput(now) : '');
     setFormError(null);
@@ -151,9 +174,99 @@ export function PullHistoryPanel({
 
   const openImport = () => {
     setFormOpen(false);
+    setHsrSyncOpen(false);
     setImportGameId(selectedGames[0] ?? 'genshin');
     setImportMessage(null);
     setImportOpen((v) => !v);
+  };
+
+  const openHsrSync = () => {
+    setFormOpen(false);
+    setImportOpen(false);
+    setHsrSyncError(null);
+    setHsrSyncOpen((v) => !v);
+  };
+
+  const handleCopyHsrScript = async () => {
+    try {
+      await navigator.clipboard.writeText(HSR_POWERSHELL_SCRIPT);
+      setHsrScriptCopied(true);
+      setTimeout(() => setHsrScriptCopied(false), 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
+
+  const handleHsrWarpSync = async (e: FormEvent) => {
+    e.preventDefault();
+    setHsrSyncError(null);
+    setHsrSyncSummary(null);
+
+    if (!hsrWarpUrl.trim()) {
+      setHsrSyncError('Tempel URL Warp History HSR terlebih dahulu.');
+      return;
+    }
+
+    setHsrSyncing(true);
+    try {
+      const res = await fetch('/api/hsr-warp-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ warpUrl: hsrWarpUrl.trim() }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        entries?: PullHistoryFormValues[];
+        totalPullsScanned?: number;
+        currentPityByBanner?: Record<PullBannerType, number>;
+        uid?: string | null;
+      };
+
+      if (!res.ok || !data.ok) {
+        throw new Error(
+          data.error || `Gagal menarik riwayat HSR (HTTP ${res.status}).`
+        );
+      }
+
+      const incoming = Array.isArray(data.entries) ? data.entries : [];
+      const { unique, duplicateCount } = deduplicatePullImports(
+        incoming,
+        entries
+      );
+
+      let savedCount = 0;
+      if (unique.length > 0) {
+        if (onImportEntries) {
+          savedCount = await onImportEntries(unique);
+        } else {
+          for (const item of unique) {
+            await onAddEntry(item);
+            savedCount += 1;
+          }
+        }
+      }
+
+      setHsrSyncSummary({
+        totalPullsScanned: data.totalPullsScanned ?? 0,
+        savedCount,
+        duplicateCount,
+        currentPityByBanner: data.currentPityByBanner ?? {
+          character: 0,
+          weapon: 0,
+          standard: 0,
+        },
+        uid: data.uid ?? null,
+      });
+      setHsrWarpUrl('');
+    } catch (err) {
+      setHsrSyncError(
+        err instanceof Error ? err.message : 'Gagal menyinkronkan HSR Warp.'
+      );
+    } finally {
+      setHsrSyncing(false);
+    }
   };
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -251,12 +364,26 @@ export function PullHistoryPanel({
               5-Star Pull History &amp; 50/50 Tracker
             </h2>
             <p className="text-xs text-slate-400">
-              Catat atau import dari Paimon.moe / Star Rail Station / CSV untuk memantau pity &amp; 50/50
+              Sync langsung Warp HSR, import Paimon.moe / SRS / CSV, atau catat manual
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-sync-hsr-warp"
+            type="button"
+            onClick={openHsrSync}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/25"
+          >
+            {hsrSyncOpen ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            <span>{hsrSyncOpen ? 'Tutup Sync HSR' : 'Sync HSR Warp'}</span>
+          </button>
+
           <button
             id="btn-import-pull-history"
             type="button"
@@ -429,6 +556,111 @@ export function PullHistoryPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Direct HSR Warp History Sync Panel */}
+      {hsrSyncOpen && (
+        <form
+          onSubmit={handleHsrWarpSync}
+          className="mb-4 space-y-3 rounded-xl border border-purple-500/35 bg-[#0c1018] p-3.5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-purple-200">
+                Sync Langsung Riwayat Warp Honkai: Star Rail
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                1. Buka HSR → <strong>Warp</strong> → <strong>View Details</strong> → tab{' '}
+                <strong>Records</strong>. 2. Salin URL Warp via PowerShell di PC (atau salin langsung URL{' '}
+                <code className="font-mono text-purple-300">getGachaLog</code>). 3. Tempel di bawah.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyHsrScript()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-purple-500/35 bg-purple-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-purple-200 transition hover:bg-purple-500/20"
+            >
+              {hsrScriptCopied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">Script Tersalin!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Salin Script PowerShell (PC)</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="rounded-lg border border-slate-800/90 bg-slate-950/80 px-3 py-2 font-mono text-[10px] leading-relaxed text-slate-400">
+            <p className="line-clamp-2 break-all">{HSR_POWERSHELL_SCRIPT}</p>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="input-hsr-warp-url"
+              type="url"
+              required
+              value={hsrWarpUrl}
+              onChange={(e) => {
+                setHsrWarpUrl(e.target.value);
+                setHsrSyncError(null);
+              }}
+              placeholder="Tempel URL https://public-operation-hkrpg-sg.hoyoverse.com/common/gacha_record/api/getGachaLog?..."
+              className="w-full flex-1 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-600 outline-none focus:border-purple-400/60"
+            />
+            <button
+              id="btn-submit-hsr-warp"
+              type="submit"
+              disabled={hsrSyncing}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-purple-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-purple-400 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${hsrSyncing ? 'animate-spin' : ''}`}
+              />
+              <span>
+                {hsrSyncing ? 'Menarik Riwayat...' : 'Tarik & Simpan HSR'}
+              </span>
+            </button>
+          </div>
+
+          <p className="text-[10px] text-slate-500">
+            Authkey hanya dipakai sekali untuk menarik data dari server resmi HoYoverse dan tidak pernah disimpan di database.
+          </p>
+
+          {hsrSyncError && (
+            <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-200">
+              {hsrSyncError}
+            </p>
+          )}
+
+          {hsrSyncSummary && (
+            <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-100">
+              <p className="font-semibold">
+                Sync HSR selesai{hsrSyncSummary.uid ? ` (UID ${hsrSyncSummary.uid})` : ''}:{' '}
+                {hsrSyncSummary.totalPullsScanned} pull terpindai →{' '}
+                <strong>{hsrSyncSummary.savedCount} B5 baru disimpan</strong>
+                {hsrSyncSummary.duplicateCount > 0
+                  ? ` (${hsrSyncSummary.duplicateCount} duplikat dilewati)`
+                  : ''}
+                .
+              </p>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-emerald-200/90">
+                <span className="rounded bg-slate-950/60 px-2 py-0.5">
+                  Pity Karakter: <strong>{hsrSyncSummary.currentPityByBanner.character}</strong>
+                </span>
+                <span className="rounded bg-slate-950/60 px-2 py-0.5">
+                  Pity Light Cone: <strong>{hsrSyncSummary.currentPityByBanner.weapon}</strong>
+                </span>
+                <span className="rounded bg-slate-950/60 px-2 py-0.5">
+                  Pity Standard: <strong>{hsrSyncSummary.currentPityByBanner.standard}</strong>
+                </span>
+              </div>
+            </div>
+          )}
+        </form>
       )}
 
       {/* Bulk Import Panel */}

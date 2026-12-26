@@ -9,6 +9,10 @@ import {
   parsePullImport,
 } from '../src/lib/pullImport';
 import { calculatePityDistribution } from '../src/lib/pullStats';
+import {
+  normalizeHsrWarpRecords,
+  parseHsrWarpUrl,
+} from '../src/lib/sync/hsrWarp';
 import { PullHistoryEntry } from '../src/types/event';
 
 test('pullImport.ts: parses Paimon.moe JSON and infers 50/50 lost -> guaranteed -> won', () => {
@@ -169,3 +173,57 @@ test('dashboardLayout.ts: sanitizeHiddenPanels deduplicates and drops unknown pa
   assert.equal(isPanelVisible('x_feed', result), false);
   assert.equal(isPanelVisible('timeline', result), true);
 });
+
+test('hsrWarp.ts: parseHsrWarpUrl validates official host and rejects SSRF URLs', () => {
+  const valid = parseHsrWarpUrl(
+    'https://public-operation-hkrpg-sg.hoyoverse.com/common/gacha_record/api/getGachaLog?authkey_ver=1&authkey=ABCDEF1234567890XYZ&game_biz=hkrpg_global&region=prod_official_asia'
+  );
+  assert.equal(valid.origin, 'https://public-operation-hkrpg-sg.hoyoverse.com');
+  assert.equal(valid.authkey, 'ABCDEF1234567890XYZ');
+  assert.equal(valid.region, 'prod_official_asia');
+
+  assert.throws(
+    () =>
+      parseHsrWarpUrl(
+        'https://evil.example.com/common/gacha_record/api/getGachaLog?authkey=ABCDEF1234567890XYZ'
+      ),
+    /bukan endpoint resmi/
+  );
+
+  assert.throws(
+    () =>
+      parseHsrWarpUrl(
+        'https://public-operation-hkrpg-sg.hoyoverse.com/common/gacha_record/api/getGachaLog'
+      ),
+    /authkey/
+  );
+});
+
+test('hsrWarp.ts: normalizeHsrWarpRecords computes chronological pity, 50/50, and current pity', () => {
+  const res = normalizeHsrWarpRecords(
+    {
+      '11': [
+        // HoYoverse returns newest first; normalizer must sort by ID ascending
+        { id: '1006', uid: '800123456', name: 'Pela', rank_type: '4', time: '2026-03-02 10:05:00' },
+        { id: '1005', uid: '800123456', name: 'Acheron', rank_type: '5', time: '2026-03-02 10:04:00' },
+        { id: '1004', uid: '800123456', name: 'Asta', rank_type: '4', time: '2026-03-02 10:03:00' },
+        { id: '1003', uid: '800123456', name: 'Yanqing', rank_type: '5', time: '2026-03-02 10:02:00' },
+        { id: '1002', uid: '800123456', name: 'Dan Heng', rank_type: '4', time: '2026-03-02 10:01:00' },
+        { id: '1001', uid: '800123456', name: 'March 7th', rank_type: '4', time: '2026-03-02 10:00:00' },
+      ],
+    },
+    'prod_official_asia'
+  );
+
+  assert.equal(res.uid, '800123456');
+  assert.equal(res.totalPullsScanned, 6);
+  assert.equal(res.currentPityByBanner.character, 1);
+  assert.equal(res.entries.length, 2);
+
+  const byName = new Map(res.entries.map((e) => [e.itemName, e]));
+  assert.equal(byName.get('Yanqing')?.pity, 3);
+  assert.equal(byName.get('Yanqing')?.result, 'lost');
+  assert.equal(byName.get('Acheron')?.pity, 2);
+  assert.equal(byName.get('Acheron')?.result, 'guaranteed');
+});
+
