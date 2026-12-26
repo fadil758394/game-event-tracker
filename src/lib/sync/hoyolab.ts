@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  EndgameSyncItem,
   GameDailyAccountStatus,
   GameProfileCharacter,
   GameProfileData,
@@ -853,4 +854,251 @@ export async function fetchHoYoLabProfiles(
           },
   };
 }
+
+export interface GenshinSpiralAbyssData {
+  total_star?: number;
+  max_floor?: string;
+  total_battle_times?: number;
+  is_unlock?: boolean;
+}
+
+export interface GenshinRoleCombatData {
+  is_unlock?: boolean;
+  data?: Array<{
+    has_data?: boolean;
+    stat?: {
+      max_round_id?: number;
+      medal_num?: number;
+      difficulty_id?: number;
+    };
+  }>;
+}
+
+export interface HsrChallengeData {
+  star_num?: number;
+  max_floor?: string;
+  has_data?: boolean;
+}
+
+function clampStars(value: unknown, maxStars: number): number {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(maxStars, Math.floor(num)));
+}
+
+export function normalizeGenshinAbyssEndgame(
+  data: GenshinSpiralAbyssData | undefined
+): EndgameSyncItem {
+  const stars = clampStars(data?.total_star, 36);
+  return {
+    modeKey: 'genshin_abyss',
+    gameId: 'genshin',
+    stars,
+    maxStars: 36,
+    detail: data?.max_floor ? `Floor ${data.max_floor}` : undefined,
+    status: 'ok',
+  };
+}
+
+export function normalizeGenshinTheaterEndgame(
+  data: GenshinRoleCombatData | undefined
+): EndgameSyncItem {
+  const currentSeason = Array.isArray(data?.data) ? data?.data[0] : undefined;
+  const stat = currentSeason?.stat;
+  const rawActs =
+    typeof stat?.max_round_id === 'number' && stat.max_round_id > 0
+      ? stat.max_round_id
+      : stat?.medal_num ?? 0;
+  const stars = clampStars(rawActs, 10);
+  return {
+    modeKey: 'genshin_theater',
+    gameId: 'genshin',
+    stars,
+    maxStars: 10,
+    detail:
+      typeof stat?.medal_num === 'number' && stat.medal_num > 0
+        ? `${stat.medal_num} Stella`
+        : undefined,
+    status: 'ok',
+  };
+}
+
+export function normalizeHsrChallengeEndgame(
+  modeKey: 'hsr_moc' | 'hsr_pf' | 'hsr_as',
+  maxStars: number,
+  data: HsrChallengeData | undefined
+): EndgameSyncItem {
+  const stars = clampStars(data?.star_num, maxStars);
+  return {
+    modeKey,
+    gameId: 'hsr',
+    stars,
+    maxStars,
+    detail: data?.max_floor ? String(data.max_floor) : undefined,
+    status: 'ok',
+  };
+}
+
+/**
+ * Mengambil progres Endgame aktif dari HoYoLAB Battle Chronicle:
+ * - Genshin Impact: Spiral Abyss (36★) & Imaginarium Theater (10 Act)
+ * - Honkai: Star Rail: Memory of Chaos (36★), Pure Fiction (12★), Apocalyptic Shadow (12★)
+ */
+export async function fetchHoYoLabEndgame(
+  credentials?: HoYoLabCredentials
+): Promise<Record<string, EndgameSyncItem>> {
+  const cookie =
+    credentials !== undefined
+      ? credentials.cookie?.trim()
+      : process.env.HOYOLAB_COOKIE?.trim();
+  const genshinOverrideUid =
+    credentials !== undefined
+      ? credentials.genshinUid?.trim()
+      : process.env.HOYOLAB_GENSHIN_UID?.trim();
+  const hsrOverrideUid =
+    credentials !== undefined
+      ? credentials.hsrUid?.trim()
+      : process.env.HOYOLAB_HSR_UID?.trim();
+
+  if (!cookie) {
+    return {
+      genshin_abyss: { modeKey: 'genshin_abyss', gameId: 'genshin', stars: 0, maxStars: 36, status: 'unconfigured' },
+      genshin_theater: { modeKey: 'genshin_theater', gameId: 'genshin', stars: 0, maxStars: 10, status: 'unconfigured' },
+      hsr_moc: { modeKey: 'hsr_moc', gameId: 'hsr', stars: 0, maxStars: 36, status: 'unconfigured' },
+      hsr_pf: { modeKey: 'hsr_pf', gameId: 'hsr', stars: 0, maxStars: 12, status: 'unconfigured' },
+      hsr_as: { modeKey: 'hsr_as', gameId: 'hsr', stars: 0, maxStars: 12, status: 'unconfigured' },
+    };
+  }
+
+  const roles = await discoverGameRoles(cookie);
+
+  const giUid = genshinOverrideUid || roles.genshin?.game_role_id?.trim();
+  const giRegion =
+    (genshinOverrideUid ? inferGenshinRegion(genshinOverrideUid) : roles.genshin?.region?.trim()) ||
+    (giUid ? inferGenshinRegion(giUid) : 'os_asia');
+
+  const hsrUid = hsrOverrideUid || roles.hsr?.game_role_id?.trim();
+  const hsrRegion =
+    (hsrOverrideUid ? inferHsrRegion(hsrOverrideUid) : roles.hsr?.region?.trim()) ||
+    (hsrUid ? inferHsrRegion(hsrUid) : 'prod_official_asia');
+
+  const fetchAbyss = async (): Promise<EndgameSyncItem> => {
+    if (!giUid) {
+      return {
+        modeKey: 'genshin_abyss',
+        gameId: 'genshin',
+        stars: 0,
+        maxStars: 36,
+        status: 'error',
+        errorMessage: 'UID Genshin tidak terdeteksi.',
+      };
+    }
+    const url = `https://bbs-api-os.hoyolab.com/game_record/genshin/api/spiralAbyss?server=${encodeURIComponent(giRegion)}&role_id=${encodeURIComponent(giUid)}&schedule_type=1`;
+    const env = await hoyoGet<GenshinSpiralAbyssData>(url, cookie);
+    if (env.retcode !== 0 || !env.data) {
+      return {
+        modeKey: 'genshin_abyss',
+        gameId: 'genshin',
+        stars: 0,
+        maxStars: 36,
+        status: 'error',
+        errorMessage: formatHoYoError(env.retcode, env.message),
+      };
+    }
+    return normalizeGenshinAbyssEndgame(env.data);
+  };
+
+  const fetchTheater = async (): Promise<EndgameSyncItem> => {
+    if (!giUid) {
+      return {
+        modeKey: 'genshin_theater',
+        gameId: 'genshin',
+        stars: 0,
+        maxStars: 10,
+        status: 'error',
+        errorMessage: 'UID Genshin tidak terdeteksi.',
+      };
+    }
+    const url = `https://bbs-api-os.hoyolab.com/game_record/genshin/api/role_combat?server=${encodeURIComponent(giRegion)}&role_id=${encodeURIComponent(giUid)}&active=1&need_detail=false`;
+    const env = await hoyoGet<GenshinRoleCombatData>(url, cookie);
+    if (env.retcode !== 0 || !env.data) {
+      return {
+        modeKey: 'genshin_theater',
+        gameId: 'genshin',
+        stars: 0,
+        maxStars: 10,
+        status: 'error',
+        errorMessage: formatHoYoError(env.retcode, env.message),
+      };
+    }
+    return normalizeGenshinTheaterEndgame(env.data);
+  };
+
+  const fetchHsrMode = async (
+    modeKey: 'hsr_moc' | 'hsr_pf' | 'hsr_as',
+    endpoint: 'challenge' | 'challenge_story' | 'challenge_boss',
+    maxStars: number
+  ): Promise<EndgameSyncItem> => {
+    if (!hsrUid) {
+      return {
+        modeKey,
+        gameId: 'hsr',
+        stars: 0,
+        maxStars,
+        status: 'error',
+        errorMessage: 'UID HSR tidak terdeteksi.',
+      };
+    }
+    const url = `https://bbs-api-os.hoyolab.com/game_record/hkrpg/api/${endpoint}?server=${encodeURIComponent(hsrRegion)}&role_id=${encodeURIComponent(hsrUid)}&schedule_type=1&need_all=true`;
+    const env = await hoyoGet<HsrChallengeData>(url, cookie);
+    if (env.retcode !== 0 || !env.data) {
+      return {
+        modeKey,
+        gameId: 'hsr',
+        stars: 0,
+        maxStars,
+        status: 'error',
+        errorMessage: formatHoYoError(env.retcode, env.message),
+      };
+    }
+    return normalizeHsrChallengeEndgame(modeKey, maxStars, env.data);
+  };
+
+  const [abyssRes, theaterRes, mocRes, pfRes, asRes] = await Promise.allSettled([
+    fetchAbyss(),
+    fetchTheater(),
+    fetchHsrMode('hsr_moc', 'challenge', 36),
+    fetchHsrMode('hsr_pf', 'challenge_story', 12),
+    fetchHsrMode('hsr_as', 'challenge_boss', 12),
+  ]);
+
+  const unwrap = (
+    res: PromiseSettledResult<EndgameSyncItem>,
+    modeKey: string,
+    gameId: 'genshin' | 'hsr',
+    maxStars: number
+  ): EndgameSyncItem =>
+    res.status === 'fulfilled'
+      ? res.value
+      : {
+          modeKey,
+          gameId,
+          stars: 0,
+          maxStars,
+          status: 'error',
+          errorMessage:
+            res.reason instanceof Error
+              ? res.reason.message
+              : 'Gagal memuat progres endgame.',
+        };
+
+  return {
+    genshin_abyss: unwrap(abyssRes, 'genshin_abyss', 'genshin', 36),
+    genshin_theater: unwrap(theaterRes, 'genshin_theater', 'genshin', 10),
+    hsr_moc: unwrap(mocRes, 'hsr_moc', 'hsr', 36),
+    hsr_pf: unwrap(pfRes, 'hsr_pf', 'hsr', 12),
+    hsr_as: unwrap(asRes, 'hsr_as', 'hsr', 12),
+  };
+}
+
 

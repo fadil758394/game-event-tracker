@@ -5,22 +5,31 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  KeyRound,
   Minus,
   Plus,
+  RefreshCw,
+  Sparkles,
   Swords,
   Trophy,
 } from 'lucide-react';
 import { EndgameProgressMap } from '@/hooks/useEndgameTracker';
 import { ENDGAME_MODES, getEndgameCycleInfo } from '@/lib/endgame';
 import { GAMES } from '@/lib/games';
-import { formatWibShortDate, getCountdown } from '@/lib/time';
-import { GameId } from '@/types/event';
+import { formatWibShortDate, formatWibTime, getCountdown } from '@/lib/time';
+import { EndgameSyncResponse, GameId } from '@/types/event';
 
 interface EndgameTrackerPanelProps {
   now: number;
   selectedGames: GameId[];
   progressMap: EndgameProgressMap;
   error: string | null;
+  endgameSyncData?: EndgameSyncResponse | null;
+  syncingEndgame?: boolean;
+  endgameSyncError?: string | null;
+  canFetchEndgameSync?: boolean;
+  onRefreshEndgameSync?: (force?: boolean) => Promise<void>;
+  onOpenConnectModal?: () => void;
   onUpdateProgress: (params: {
     gameId: GameId;
     modeKey: string;
@@ -35,6 +44,12 @@ export function EndgameTrackerPanel({
   selectedGames,
   progressMap,
   error,
+  endgameSyncData = null,
+  syncingEndgame = false,
+  endgameSyncError = null,
+  canFetchEndgameSync = false,
+  onRefreshEndgameSync,
+  onOpenConnectModal,
   onUpdateProgress,
 }: EndgameTrackerPanelProps) {
   const [expanded, setExpanded] = useState(true);
@@ -48,6 +63,13 @@ export function EndgameTrackerPanel({
     const saved = progressMap[c.mode.modeKey];
     return saved && saved.cycleKey === c.cycleKey && saved.cleared;
   }).length;
+
+  const cooldownRemainingMs =
+    endgameSyncData && now > 0
+      ? Math.max(0, endgameSyncData.nextAllowedSyncAt - now)
+      : 0;
+  const inCooldown = cooldownRemainingMs > 0;
+  const cooldownMin = Math.ceil(cooldownRemainingMs / 60000);
 
   return (
     <section
@@ -76,8 +98,10 @@ export function EndgameTrackerPanel({
                 {clearedCount}/{cycles.length} Full Clear
               </span>
             </div>
-            <p className="text-xs text-slate-400">
-              Rotasi Abyss, Theater, MoC, Pure Fiction, Apocalyptic Shadow &amp; reset otomatis WIB
+            <p className="text-xs text-slate-400" suppressHydrationWarning>
+              {endgameSyncData?.syncedAt && now > 0
+                ? `Auto-sync HoYoLAB terakhir ${formatWibTime(endgameSyncData.syncedAt, now)} • Abyss, Theater, MoC, PF, AS`
+                : 'Rotasi Abyss, Theater, MoC, Pure Fiction, Apocalyptic Shadow & reset otomatis WIB'}
             </p>
           </div>
           <span className="ml-auto rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
@@ -88,14 +112,52 @@ export function EndgameTrackerPanel({
             )}
           </span>
         </button>
+
+        {canFetchEndgameSync && onRefreshEndgameSync ? (
+          <button
+            id="btn-sync-endgame"
+            type="button"
+            disabled={syncingEndgame || inCooldown}
+            onClick={() => void onRefreshEndgameSync(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-sky-500/40 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-55"
+            title={
+              inCooldown
+                ? `Cooldown anti-CAPTCHA aktif (${cooldownMin} menit lagi)`
+                : 'Auto-fill bintang Endgame dari HoYoLAB Battle Chronicle'
+            }
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${syncingEndgame ? 'animate-spin' : ''}`}
+            />
+            <span>
+              {syncingEndgame
+                ? 'Menyinkronkan...'
+                : inCooldown
+                  ? `Tunggu ${cooldownMin}m`
+                  : 'Sync HoYoLAB'}
+            </span>
+          </button>
+        ) : (
+          onOpenConnectModal && (
+            <button
+              type="button"
+              onClick={onOpenConnectModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/20"
+              title="Hubungkan Cookie HoYoLAB untuk auto-fill bintang Endgame"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Auto-Sync HoYoLAB</span>
+            </button>
+          )
+        )}
       </div>
 
-      {error && (
+      {(error || endgameSyncError) && (
         <div
           role="alert"
           className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
         >
-          {error}
+          {error || endgameSyncError}
         </div>
       )}
 
@@ -104,6 +166,8 @@ export function EndgameTrackerPanel({
           {cycles.map(({ mode, cycleKey, endMs }) => {
             const game = GAMES[mode.gameId];
             const saved = progressMap[mode.modeKey];
+            const syncItem = endgameSyncData?.items[mode.modeKey];
+            const isApiSynced = syncItem?.status === 'ok';
             const isSameCycle = saved && saved.cycleKey === cycleKey;
             const currentStars = isSameCycle ? saved.stars : 0;
             const isCleared = currentStars >= mode.maxStars;
@@ -125,12 +189,23 @@ export function EndgameTrackerPanel({
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
-                    >
-                      <span className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`} />
-                      {game.shortName}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`} />
+                        {game.shortName}
+                      </span>
+                      {isApiSynced && (
+                        <span
+                          className="inline-flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-sky-300"
+                          title="Diisi otomatis dari HoYoLAB Battle Chronicle"
+                        >
+                          <Sparkles className="h-2.5 w-2.5" />
+                          API
+                        </span>
+                      )}
+                    </div>
 
                     <span
                       className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
@@ -157,7 +232,9 @@ export function EndgameTrackerPanel({
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-400">
-                    {mode.rewardHint}
+                    {isApiSynced && syncItem?.detail
+                      ? `${syncItem.detail} • ${mode.rewardHint}`
+                      : mode.rewardHint}
                   </p>
                 </div>
 

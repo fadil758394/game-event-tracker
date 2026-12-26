@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarRange,
   ExternalLink,
@@ -43,6 +43,7 @@ import { useBrowserAlerts } from '@/hooks/useBrowserAlerts';
 import { useDailyChecklist } from '@/hooks/useDailyChecklist';
 import { useDailyStreak } from '@/hooks/useDailyStreak';
 import { useDailySync } from '@/hooks/useDailySync';
+import { useEndgameSync } from '@/hooks/useEndgameSync';
 import { useEndgameTracker } from '@/hooks/useEndgameTracker';
 import { useEvents } from '@/hooks/useEvents';
 import { useGachaPlans } from '@/hooks/useGachaPlans';
@@ -53,6 +54,7 @@ import { usePrefarmPlans } from '@/hooks/usePrefarmPlans';
 import { usePullHistory } from '@/hooks/usePullHistory';
 import { useRedeemCodes } from '@/hooks/useRedeemCodes';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
+import { ENDGAME_MODES, getEndgameCycleInfo } from '@/lib/endgame';
 import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
 import {
@@ -205,6 +207,57 @@ export default function HomePage() {
     updateProgress: updateEndgameProgress,
     replaceAllLocal: replaceLocalEndgameProgress,
   } = useEndgameTracker(canSyncCloud);
+
+  const endgameProgressRef = useRef(endgameProgressMap);
+  useEffect(() => {
+    endgameProgressRef.current = endgameProgressMap;
+  }, [endgameProgressMap]);
+
+  const {
+    endgameSyncData,
+    syncingEndgame,
+    endgameSyncError,
+    canFetchEndgameSync,
+    refreshEndgameSync,
+    clearCachedEndgameSync,
+  } = useEndgameSync({
+    user,
+    canSyncCloud,
+    userCredentials: userSyncCredentials,
+    onEndgameSynced: (items) => {
+      const nowMs = Date.now();
+      const currentMap = endgameProgressRef.current;
+      for (const mode of ENDGAME_MODES) {
+        const synced = items[mode.modeKey];
+        if (!synced || synced.status !== 'ok') continue;
+        const cycle = getEndgameCycleInfo(mode, nowMs);
+        const existing = currentMap[mode.modeKey];
+        if (
+          existing &&
+          existing.cycleKey === cycle.cycleKey &&
+          existing.stars === synced.stars
+        ) {
+          continue;
+        }
+        // Jangan timpa progres manual yang sudah lebih tinggi dengan 0 (misal saat awal siklus/API delay)
+        if (
+          existing &&
+          existing.cycleKey === cycle.cycleKey &&
+          synced.stars === 0 &&
+          existing.stars > 0
+        ) {
+          continue;
+        }
+        void updateEndgameProgress({
+          gameId: mode.gameId,
+          modeKey: mode.modeKey,
+          cycleKey: cycle.cycleKey,
+          stars: synced.stars,
+          maxStars: mode.maxStars,
+        });
+      }
+    },
+  });
   const {
     plans: prefarmPlans,
     error: prefarmError,
@@ -259,8 +312,9 @@ export default function HomePage() {
       setUserSyncCredentials(readUserSyncCredentials());
       clearCachedProfiles();
       clearCachedSync();
+      clearCachedEndgameSync();
     },
-    [clearCachedProfiles, clearCachedSync]
+    [clearCachedEndgameSync, clearCachedProfiles, clearCachedSync]
   );
 
   const handleClearUserCredentials = useCallback(() => {
@@ -268,7 +322,8 @@ export default function HomePage() {
     setUserSyncCredentials({});
     clearCachedProfiles();
     clearCachedSync();
-  }, [clearCachedProfiles, clearCachedSync]);
+    clearCachedEndgameSync();
+  }, [clearCachedEndgameSync, clearCachedProfiles, clearCachedSync]);
 
   const {
     permission: alertPermission,
@@ -1096,6 +1151,12 @@ export default function HomePage() {
                   selectedGames={selectedGames}
                   progressMap={endgameProgressMap}
                   error={endgameError}
+                  endgameSyncData={endgameSyncData}
+                  syncingEndgame={syncingEndgame}
+                  endgameSyncError={endgameSyncError}
+                  canFetchEndgameSync={canFetchEndgameSync}
+                  onRefreshEndgameSync={refreshEndgameSync}
+                  onOpenConnectModal={() => setConnectModalOpen(true)}
                   onUpdateProgress={updateEndgameProgress}
                 />
               </>

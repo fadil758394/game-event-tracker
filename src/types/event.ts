@@ -291,6 +291,25 @@ export interface EndgameProgress {
   updatedAt: number;
 }
 
+export interface EndgameSyncItem {
+  modeKey: string;
+  gameId: GameId;
+  stars: number;
+  maxStars: number;
+  detail?: string;
+  status: 'ok' | 'unconfigured' | 'error';
+  errorMessage?: string;
+}
+
+export interface EndgameSyncResponse {
+  /** UTC epoch milliseconds */
+  syncedAt: number;
+  cached: boolean;
+  /** UTC epoch milliseconds */
+  nextAllowedSyncAt: number;
+  items: Record<string, EndgameSyncItem>;
+}
+
 export type DashboardTab = 'all' | 'overview' | 'timeline' | 'planner' | 'feed';
 
 export interface PrefarmItem {

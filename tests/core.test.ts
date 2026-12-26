@@ -41,7 +41,10 @@ import {
 } from '../src/lib/prefarm';
 import { calculatePullStats } from '../src/lib/pullStats';
 import {
+  normalizeGenshinAbyssEndgame,
   normalizeGenshinProfile,
+  normalizeGenshinTheaterEndgame,
+  normalizeHsrChallengeEndgame,
   normalizeHsrProfile,
 } from '../src/lib/sync/hoyolab';
 import { normalizeEndfieldProfile } from '../src/lib/sync/skport';
@@ -522,6 +525,37 @@ test('userCredentials.ts: sanitizes and detects personal HoYoLAB / SKPORT creden
   assert.equal(valid.genshinUid, '800123456');
   assert.equal(valid.skportAccountToken, 'tok_xyz');
 });
+
+test('hoyolab.ts: endgame normalizers parse Abyss, Theater, MoC, PF, and AS safely', () => {
+  const abyss = normalizeGenshinAbyssEndgame({
+    total_star: 36,
+    max_floor: '12-3',
+  });
+  assert.equal(abyss.modeKey, 'genshin_abyss');
+  assert.equal(abyss.stars, 36);
+  assert.equal(abyss.detail, 'Floor 12-3');
+
+  const theater = normalizeGenshinTheaterEndgame({
+    data: [{ stat: { max_round_id: 10, medal_num: 9 } }],
+  });
+  assert.equal(theater.modeKey, 'genshin_theater');
+  assert.equal(theater.stars, 10);
+  assert.equal(theater.detail, '9 Stella');
+
+  const moc = normalizeHsrChallengeEndgame('hsr_moc', 36, {
+    star_num: 36,
+    max_floor: 'Stage 12',
+  });
+  assert.equal(moc.stars, 36);
+  assert.equal(moc.detail, 'Stage 12');
+
+  const pf = normalizeHsrChallengeEndgame('hsr_pf', 12, { star_num: 15 });
+  assert.equal(pf.stars, 12); // clamped to maxStars
+
+  const as = normalizeHsrChallengeEndgame('hsr_as', 12, { star_num: 11 });
+  assert.equal(as.stars, 11);
+});
+
 
 
 
