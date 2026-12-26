@@ -318,7 +318,16 @@ export type DashboardTab =
   | 'meta'
   | 'feed';
 
-export type MetaTier = 'T0' | 'T0.5' | 'T1' | 'T1.5' | 'T2' | 'T3' | 'Unranked';
+export type MetaTier =
+  | 'T0'
+  | 'T0.5'
+  | 'T1'
+  | 'T1.5'
+  | 'T2'
+  | 'T3'
+  | 'T4'
+  | 'T5'
+  | 'Unranked';
 
 export interface MetaCharacterBuild {
   weapons: string[];
