@@ -24,9 +24,11 @@ import {
   META_TIER_STYLES,
   PRYDWEN_GAME_META,
   ParsedMetaImport,
+  TIER_LIST_COLUMNS,
   getPrydwenCharacterUrl,
   getPrydwenTeamUrl,
   getPrydwenTierListUrl,
+  resolveTierColumnKey,
 } from '@/lib/metaGuides';
 import {
   GameId,
@@ -60,9 +62,41 @@ interface MetaGuidesPanelProps {
 }
 
 function getRarityRing(rarity: number): string {
-  if (rarity >= 6) return 'border-orange-400/45 bg-orange-500/10 text-orange-200';
-  if (rarity === 5) return 'border-amber-400/40 bg-amber-500/10 text-amber-200';
-  return 'border-purple-400/40 bg-purple-500/10 text-purple-200';
+  if (rarity >= 6) return 'border-orange-400/55 bg-orange-500/15 text-orange-200';
+  if (rarity === 5) return 'border-amber-400/50 bg-amber-500/15 text-amber-200';
+  return 'border-purple-400/45 bg-purple-500/15 text-purple-200';
+}
+
+function MetaAvatar({
+  name,
+  rarity,
+  imageUrl,
+  sizeClass = 'h-9 w-9',
+}: {
+  name: string;
+  rarity: number;
+  imageUrl?: string;
+  sizeClass?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div
+      className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg border text-[11px] font-bold ${sizeClass} ${getRarityRing(rarity)}`}
+    >
+      {imageUrl && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={imageUrl}
+          alt={name}
+          className="h-full w-full object-cover"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        name.slice(0, 2).toUpperCase()
+      )}
+    </div>
+  );
 }
 
 export function MetaGuidesPanel({
@@ -435,7 +469,7 @@ export function MetaGuidesPanel({
         </div>
       )}
 
-      {/* SUB-TAB 1: TIER LIST */}
+      {/* SUB-TAB 1: TIER LIST (Multi-Column per Role ala Prydwen) */}
       {subTab === 'tier_list' && (
         <div className="mt-4 space-y-2.5">
           {charactersByTier.length === 0 ? (
@@ -443,86 +477,144 @@ export function MetaGuidesPanel({
               Tidak ada karakter yang cocok dengan filter saat ini.
             </div>
           ) : (
-            charactersByTier.map(({ tier, items }) => {
-              const style = META_TIER_STYLES[tier];
+            (() => {
+              const columns = TIER_LIST_COLUMNS[activeGame];
+              const gridColsClass =
+                columns.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3';
+
               return (
-                <div
-                  key={tier}
-                  className={`flex flex-col overflow-hidden rounded-xl border bg-slate-950/60 sm:flex-row ${style.rowBorder}`}
-                >
-                  <div
-                    className={`flex shrink-0 items-center justify-between px-3.5 py-2 sm:w-24 sm:flex-col sm:justify-center sm:py-3 ${style.labelBg}`}
-                  >
-                    <span className={`text-base font-extrabold ${style.labelText}`}>
-                      {tier}
-                    </span>
-                    <span className="text-[10px] font-medium text-slate-300/80">
-                      {items.length} unit
-                    </span>
+                <>
+                  {/* Column Header Bar (Desktop) */}
+                  <div className="hidden overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/90 lg:flex">
+                    <div className="flex w-20 shrink-0 items-center justify-center border-r border-slate-800/90 px-2 py-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Tier
+                    </div>
+                    <div
+                      className={`grid flex-1 divide-x divide-slate-800/90 ${gridColsClass}`}
+                    >
+                      {columns.map((col) => (
+                        <div
+                          key={col.key}
+                          className={`px-3 py-2.5 text-center text-[11px] font-extrabold uppercase tracking-wider ${col.headerClass}`}
+                        >
+                          {col.label}
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="grid flex-1 grid-cols-1 gap-2 p-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {items.map((char) => {
-                      const owned = ownedSet.has(char.name.toLowerCase());
-                      return (
-                        <button
-                          key={char.id}
-                          type="button"
-                          onClick={() =>
-                            setCharModal({
-                              open: true,
-                              character: char,
-                              mode: 'view',
-                            })
-                          }
-                          className="group flex items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-slate-900/75 p-2.5 text-left transition hover:border-sky-500/40 hover:bg-slate-900"
+                  {/* Tier Rows */}
+                  {charactersByTier.map(({ tier, items }) => {
+                    const style = META_TIER_STYLES[tier];
+                    const byColumn = new Map<string, MetaCharacterEntry[]>(
+                      columns.map((c) => [c.key, []])
+                    );
+                    for (const ch of items) {
+                      const colKey = resolveTierColumnKey(activeGame, ch.role);
+                      byColumn.get(colKey)?.push(ch);
+                    }
+
+                    return (
+                      <div
+                        key={tier}
+                        className={`flex flex-col overflow-hidden rounded-xl border bg-slate-950/60 lg:flex-row ${style.rowBorder}`}
+                      >
+                        <div
+                          className={`flex shrink-0 items-center justify-between px-3.5 py-2 lg:w-20 lg:flex-col lg:justify-center lg:border-r lg:border-slate-800/80 lg:py-3 ${style.labelBg}`}
                         >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <div
-                              className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border text-xs font-bold ${getRarityRing(char.rarity)}`}
-                            >
-                              {char.imageUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={char.imageUrl}
-                                  alt={char.name}
-                                  className="h-full w-full object-cover"
-                                  loading="lazy"
-                                />
-                              ) : (
-                                char.name.slice(0, 2).toUpperCase()
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <p className="truncate text-xs font-bold text-slate-100 group-hover:text-sky-200">
-                                  {char.name}
-                                </p>
-                                {owned && (
-                                  <CheckCircle2
-                                    className="h-3.5 w-3.5 shrink-0 text-emerald-400"
-                                    aria-label="Dimiliki"
-                                  />
+                          <span
+                            className={`text-base font-extrabold ${style.labelText}`}
+                          >
+                            {tier}
+                          </span>
+                          <span className="text-[10px] font-medium text-slate-300/80">
+                            {items.length} unit
+                          </span>
+                        </div>
+
+                        <div
+                          className={`grid flex-1 grid-cols-1 divide-y divide-slate-800/70 lg:divide-x lg:divide-y-0 ${gridColsClass}`}
+                        >
+                          {columns.map((col) => {
+                            const colItems = byColumn.get(col.key) ?? [];
+                            return (
+                              <div
+                                key={`${tier}-${col.key}`}
+                                className="min-h-[56px] p-2"
+                              >
+                                {/* Mobile Column Label */}
+                                {colItems.length > 0 && (
+                                  <p
+                                    className={`mb-1.5 text-[10px] font-bold uppercase tracking-wider lg:hidden ${col.headerClass}`}
+                                  >
+                                    {col.label} ({colItems.length})
+                                  </p>
+                                )}
+
+                                {colItems.length === 0 ? (
+                                  <div className="hidden h-full items-center justify-center text-[10px] text-slate-700 lg:flex">
+                                    —
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {colItems.map((char) => {
+                                      const owned = ownedSet.has(
+                                        char.name.toLowerCase()
+                                      );
+                                      return (
+                                        <button
+                                          key={char.id}
+                                          type="button"
+                                          onClick={() =>
+                                            setCharModal({
+                                              open: true,
+                                              character: char,
+                                              mode: 'view',
+                                            })
+                                          }
+                                          title={`${char.name} (${char.rarity}★ ${char.element} • ${char.role}${char.tierNote ? ` • ${char.tierNote}` : ''})`}
+                                          className="group flex min-w-[130px] max-w-full flex-1 items-center gap-2 rounded-lg border border-slate-800/90 bg-slate-900/80 px-2 py-1.5 text-left transition hover:border-sky-500/45 hover:bg-slate-900 sm:flex-initial"
+                                        >
+                                          <MetaAvatar
+                                            name={char.name}
+                                            rarity={char.rarity}
+                                            imageUrl={char.imageUrl}
+                                            sizeClass="h-8 w-8"
+                                          />
+                                          <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-1">
+                                              <p className="truncate text-[11px] font-bold text-slate-100 group-hover:text-sky-200">
+                                                {char.name}
+                                              </p>
+                                              {owned && (
+                                                <CheckCircle2
+                                                  className="h-3 w-3 shrink-0 text-emerald-400"
+                                                  aria-label="Dimiliki"
+                                                />
+                                              )}
+                                            </div>
+                                            <p className="truncate text-[10px] text-slate-400">
+                                              {char.element}
+                                              {char.tierNote
+                                                ? ` • ${char.tierNote.split('•')[0].trim()}`
+                                                : ''}
+                                            </p>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
                                 )}
                               </div>
-                              <p className="truncate text-[11px] text-slate-400">
-                                {char.rarity}★ • {char.element} • {char.role}
-                              </p>
-                            </div>
-                          </div>
-
-                          {char.tierNote && (
-                            <span className="shrink-0 rounded-md border border-slate-700/80 bg-slate-800/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
-                              {char.tierNote}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
               );
-            })
+            })()
           )}
         </div>
       )}

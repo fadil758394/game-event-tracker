@@ -1,7 +1,19 @@
 import {
+  ENDFIELD_STARTER_CHARACTERS,
+  ENDFIELD_STARTER_TEAMS,
+} from '@/lib/metaEndfieldStarter';
+import {
   GENSHIN_STARTER_CHARACTERS,
   GENSHIN_STARTER_TEAMS,
 } from '@/lib/metaGenshinStarter';
+import {
+  HSR_STARTER_CHARACTERS,
+  HSR_STARTER_TEAMS,
+} from '@/lib/metaHsrStarter';
+import {
+  SILVER_PALACE_STARTER_CHARACTERS,
+  SILVER_PALACE_STARTER_TEAMS,
+} from '@/lib/metaSilverPalaceStarter';
 import {
   GameId,
   GameMetaGuide,
@@ -134,9 +146,120 @@ export const PRYDWEN_GAME_META: Record<GameId, PrydwenGameMeta> = {
     weaponLabel: 'Motive Terbaik',
     setLabel: 'Implements & Epiphany',
     skillLabel: 'Prioritas Skill',
-    defaultRoles: ['Main DPS', 'Sub-DPS', 'Stun', 'Support', 'Sustain'],
+    defaultRoles: ['DPS', 'Stunner', 'Amplifier', 'Sustain'],
   },
 };
+
+export interface TierListColumnConfig {
+  key: string;
+  label: string;
+  headerClass: string;
+  matchRoles: string[];
+}
+
+export const TIER_LIST_COLUMNS: Record<GameId, TierListColumnConfig[]> = {
+  genshin: [
+    {
+      key: 'dps',
+      label: 'ON-FIELD DPS',
+      headerClass: 'text-rose-300',
+      matchRoles: ['dps', 'main dps', 'on-field dps'],
+    },
+    {
+      key: 'sub_dps',
+      label: 'DAMAGE SUPPORT',
+      headerClass: 'text-purple-300',
+      matchRoles: ['sub-dps', 'sub dps', 'damage support', 'support dps'],
+    },
+    {
+      key: 'support',
+      label: 'PURE SUPPORT / SUSTAIN',
+      headerClass: 'text-amber-300',
+      matchRoles: ['support', 'sustain', 'healer', 'amplifier', 'pure support / sustain'],
+    },
+  ],
+  hsr: [
+    {
+      key: 'dps',
+      label: 'DPS',
+      headerClass: 'text-rose-300',
+      matchRoles: ['dps', 'main dps'],
+    },
+    {
+      key: 'sub_dps',
+      label: 'SUPPORT DPS',
+      headerClass: 'text-purple-300',
+      matchRoles: ['sub-dps', 'sub dps', 'support dps'],
+    },
+    {
+      key: 'amplifier',
+      label: 'AMPLIFIER',
+      headerClass: 'text-amber-300',
+      matchRoles: ['amplifier', 'support', 'debuffer'],
+    },
+    {
+      key: 'sustain',
+      label: 'SUSTAIN',
+      headerClass: 'text-emerald-300',
+      matchRoles: ['sustain', 'healer', 'tank'],
+    },
+  ],
+  endfield: [
+    {
+      key: 'damage',
+      label: 'DAMAGE',
+      headerClass: 'text-rose-300',
+      matchRoles: ['damage', 'dps', 'main dps'],
+    },
+    {
+      key: 'enabler',
+      label: 'ENABLER',
+      headerClass: 'text-sky-300',
+      matchRoles: ['enabler', 'sub-dps', 'sub dps'],
+    },
+    {
+      key: 'buffer',
+      label: 'BUFFER',
+      headerClass: 'text-amber-300',
+      matchRoles: ['buffer', 'support', 'sustain', 'amplifier'],
+    },
+  ],
+  silver_palace: [
+    {
+      key: 'dps',
+      label: 'DPS',
+      headerClass: 'text-rose-300',
+      matchRoles: ['dps', 'main dps'],
+    },
+    {
+      key: 'stunner',
+      label: 'STUNNER',
+      headerClass: 'text-sky-300',
+      matchRoles: ['stunner', 'stun', 'sub-dps'],
+    },
+    {
+      key: 'amplifier',
+      label: 'AMPLIFIER',
+      headerClass: 'text-amber-300',
+      matchRoles: ['amplifier', 'support'],
+    },
+    {
+      key: 'sustain',
+      label: 'SUSTAIN',
+      headerClass: 'text-emerald-300',
+      matchRoles: ['sustain', 'healer'],
+    },
+  ],
+};
+
+export function resolveTierColumnKey(gameId: GameId, role: string): string {
+  const cols = TIER_LIST_COLUMNS[gameId];
+  const low = role.trim().toLowerCase();
+  for (const col of cols) {
+    if (col.matchRoles.includes(low)) return col.key;
+  }
+  return cols[0].key;
+}
 
 export function slugifyMetaId(value: string): string {
   return value
@@ -1011,534 +1134,28 @@ export const STARTER_META_GUIDES: Record<GameId, GameMetaGuide> = {
 
   hsr: {
     gameId: 'hsr',
-    sourceLabel: 'Prydwen.gg (Starter)',
-    sourceVersion: 'Patch 4.7 / Des 2026',
+    sourceLabel: 'Prydwen.gg Tier List',
+    sourceVersion: 'Patch 4.7 / Des 2026 (95 Unit)',
     updatedAt: STARTER_UPDATED_AT,
-    characters: [
-      {
-        id: 'castorice',
-        name: 'Castorice',
-        rarity: 5,
-        element: 'Quantum',
-        role: 'DPS',
-        weaponType: 'Remembrance',
-        tier: 'T0',
-        tierNote: 'E0S0 • MoC/PF/AS',
-        prydwenSlug: 'castorice',
-        build: {
-          weapons: [
-            'Make Farewells More Beautiful',
-            'Sweat Now, Cry Less',
-            'Victory In a Blink',
-          ],
-          sets: ['4pc Poet of Mourning Collapse', '2pc Bone Collection\'s Serene Demesne'],
-          mainStats: ['Body: CRIT DMG', 'Boots: HP%', 'Sphere: Quantum DMG% / HP%', 'Rope: HP%'],
-          substats: ['CRIT DMG', 'CRIT Rate', 'HP%'],
-          skillPriority: 'Memosprite Skill = Skill = Ultimate > Talent',
-          notes:
-            'Scaling HP% dengan Memosprite dragon. Jaga SPD tetap rendah (< 95) untuk mengaktifkan bonus penuh 4pc Poet.',
-        },
-      },
-      {
-        id: 'the-herta',
-        name: 'The Herta',
-        rarity: 5,
-        element: 'Ice',
-        role: 'DPS',
-        weaponType: 'Erudition',
-        tier: 'T0',
-        tierNote: 'E0S0 • All Modes',
-        prydwenSlug: 'the-herta',
-        build: {
-          weapons: [
-            'Into the Unreachable Veil',
-            'Today Is Another Peaceful Day',
-            'The Seriousness of Breakfast',
-          ],
-          sets: ['4pc Scholar Lost in Erudition', '2pc Izumo Gensei and Takama Divine Realm'],
-          mainStats: ['Body: CRIT Rate / DMG', 'Boots: SPD / ATK%', 'Sphere: Ice DMG%', 'Rope: ATK%'],
-          substats: ['CRIT Rate (80%+)', 'CRIT DMG', 'ATK%', 'SPD'],
-          skillPriority: 'Skill > Ultimate > Talent > Basic',
-          notes:
-            'Wajib berpasangan dengan 1 karakter Erudition lain untuk bonus +80% CRIT DMG dan pengisian stack Interpretation cepat.',
-        },
-      },
-      {
-        id: 'tribbie',
-        name: 'Tribbie',
-        rarity: 5,
-        element: 'Quantum',
-        role: 'Amplifier',
-        weaponType: 'Harmony',
-        tier: 'T0',
-        tierNote: 'E0S0',
-        prydwenSlug: 'tribbie',
-        build: {
-          weapons: ['If Time Were a Flower', 'Dance! Dance! Dance! (S5)', 'Meshing Cogs'],
-          sets: ['4pc Poet of Mourning Collapse', '2pc Bone Collection\'s Serene Demesne'],
-          mainStats: ['Body: CRIT Rate / DMG', 'Boots: HP%', 'Sphere: HP% / Quantum DMG%', 'Rope: ERR / HP%'],
-          substats: ['CRIT Rate / DMG', 'HP%'],
-          skillPriority: 'Ultimate = Skill > Talent',
-          notes:
-            'Buffer All-Type RES PEN + Vulnerability + Follow-Up AoE konsisten. Cocok untuk tim AoE, HP-scaling, dan The Herta.',
-        },
-      },
-      {
-        id: 'sunday',
-        name: 'Sunday',
-        rarity: 5,
-        element: 'Imaginary',
-        role: 'Amplifier',
-        weaponType: 'Harmony',
-        tier: 'T0',
-        tierNote: 'E0S0',
-        prydwenSlug: 'sunday',
-        build: {
-          weapons: ['A Grounded Ascent', 'But the Battle Isn\'t Over', 'Past and Future'],
-          sets: ['4pc Sacerdos\' Relived Ordeal', '2pc Lushaka, the Sunken Seas'],
-          mainStats: ['Body: CRIT DMG', 'Boots: SPD', 'Sphere: HP% / DEF%', 'Rope: Energy Regen Rate'],
-          substats: ['SPD (-1 di bawah DPS atau 160+)', 'CRIT DMG', 'Effect RES'],
-          skillPriority: 'Ultimate = Skill > Talent',
-          notes:
-            'Action advance 100% untuk karakter sekaligus Summon/Memosprite, plus regenerasi Energy dan +20% CRIT Rate.',
-        },
-      },
-      {
-        id: 'robin',
-        name: 'Robin',
-        rarity: 5,
-        element: 'Physical',
-        role: 'Amplifier',
-        weaponType: 'Harmony',
-        tier: 'T0.5',
-        tierNote: 'E0S0',
-        prydwenSlug: 'robin',
-        build: {
-          weapons: ['Flowing Nightglow', 'For Tomorrow\'s Journey', 'Poised to Bloom'],
-          sets: ['2pc ATK% + 2pc ATK%', '2pc Lushaka / Vonwacq'],
-          mainStats: ['Body: ATK%', 'Boots: ATK%', 'Sphere: ATK% / Physical DMG%', 'Rope: Energy Regen Rate'],
-          substats: ['ATK% (target 4000+)', 'SPD (120+)', 'HP% / DEF%'],
-          skillPriority: 'Ultimate > Skill > Talent',
-          notes:
-            'Team-wide 100% Action Advance + massive ATK buff. Inti dari tim Follow-Up Attack dan Dual DPS.',
-        },
-      },
-      {
-        id: 'hyacine',
-        name: 'Hyacine',
-        rarity: 5,
-        element: 'Wind',
-        role: 'Sustain',
-        weaponType: 'Remembrance',
-        tier: 'T0',
-        tierNote: 'E0S0',
-        prydwenSlug: 'hyacine',
-        build: {
-          weapons: ['Long May Rainbows Adorn the Sky', 'Memory\'s Curtain Never Falls'],
-          sets: ['4pc Warrior Goddess of Sun and Thunder', '2pc Giant Tree of Rapt Brooding'],
-          mainStats: ['Body: Outgoing Healing', 'Boots: SPD', 'Sphere: HP%', 'Rope: Energy Regen Rate'],
-          substats: ['SPD (200+ target)', 'HP%', 'Effect RES'],
-          skillPriority: 'Ultimate = Skill = Memosprite Skill',
-          notes:
-            'Sustain HP-scaling tercepat dengan Max HP buff dan heal reaktif yang sangat sinergis dengan Castorice & tim HP-drain.',
-        },
-      },
-      {
-        id: 'anaxa',
-        name: 'Anaxa',
-        rarity: 5,
-        element: 'Wind',
-        role: 'Sub-DPS',
-        weaponType: 'Erudition',
-        tier: 'T0.5',
-        tierNote: 'E0S0',
-        prydwenSlug: 'anaxa',
-        build: {
-          weapons: ['Life Should Be Cast to Flames', 'The Great Cosmic Enterprise'],
-          sets: ['4pc Eagle of Twilight Line / Scholar', '2pc Izumo / Rutilant Arena'],
-          mainStats: ['Body: CRIT Rate / DMG', 'Boots: SPD', 'Sphere: Wind DMG% / ATK%', 'Rope: ATK% / ERR'],
-          substats: ['CRIT Rate / DMG', 'SPD', 'ATK%'],
-          skillPriority: 'Skill > Talent > Ultimate',
-          notes:
-            'Partner Erudition terbaik untuk The Herta sekaligus fleksibel dimainkan sebagai Hypercarry dengan implant Weakness.',
-        },
-      },
-      {
-        id: 'aventurine',
-        name: 'Aventurine',
-        rarity: 5,
-        element: 'Imaginary',
-        role: 'Sustain',
-        weaponType: 'Preservation',
-        tier: 'T1',
-        tierNote: 'E0S0',
-        prydwenSlug: 'aventurine',
-        build: {
-          weapons: ['Inherently Unjust Destiny', 'Trend of the Universal Market', 'Concert for Two'],
-          sets: ['4pc Knight of Purity Palace', '2pc Broken Keel'],
-          mainStats: ['Body: DEF% / CRIT DMG', 'Boots: SPD / DEF%', 'Sphere: DEF%', 'Rope: DEF%'],
-          substats: ['DEF% (target 4000+)', 'SPD (134+)', 'CRIT DMG', 'Effect RES'],
-          skillPriority: 'Skill > Talent > Ultimate',
-          notes:
-            'Shielder paling nyaman & SP-positif, sangat cocok untuk tim Follow-Up Attack.',
-        },
-      },
-    ],
-    teams: [
-      {
-        id: 'castorice-hp-hyper',
-        name: 'Castorice HP Hypercarry',
-        tier: 'T0',
-        archetype: 'Remembrance HP-Drain',
-        members: [
-          { name: 'Castorice', role: 'Main DPS' },
-          { name: 'Tribbie', role: 'Amplifier' },
-          { name: 'Trailblazer • Remembrance', role: 'Support / True DMG' },
-          { name: 'Hyacine', role: 'Sustain / HP Buffer' },
-        ],
-        substitutes: 'Hyacine -> Gallagher/Luocha; RMC -> Sunday',
-        notes: 'Heal cepat dari Hyacine mengisi charge Newbud Castorice dengan sangat konsisten.',
-      },
-      {
-        id: 'the-herta-erudition',
-        name: 'The Herta Dual Erudition',
-        tier: 'T0',
-        archetype: 'AoE / Erudition',
-        members: [
-          { name: 'The Herta', role: 'Main DPS' },
-          { name: 'Anaxa', role: 'Sub-DPS Erudition' },
-          { name: 'Tribbie', role: 'Amplifier' },
-          { name: 'Hyacine', role: 'Sustain' },
-        ],
-        substitutes: 'Anaxa -> Jade/Mini Herta/Serval; Tribbie -> Robin/Sunday',
-        notes: 'Dominan di Pure Fiction, MoC AoE, dan Apocalyptic Shadow.',
-      },
-    ],
+    characters: HSR_STARTER_CHARACTERS,
+    teams: HSR_STARTER_TEAMS,
   },
 
   endfield: {
     gameId: 'endfield',
-    sourceLabel: 'Prydwen.gg (Starter)',
-    sourceVersion: 'Des 2026',
+    sourceLabel: 'Prydwen.gg Tier List',
+    sourceVersion: 'Des 2026 (36 Unit)',
     updatedAt: STARTER_UPDATED_AT,
-    characters: [
-      {
-        id: 'laevatain',
-        name: 'Laevatain',
-        rarity: 6,
-        element: 'Heat',
-        role: 'DPS',
-        weaponType: 'Sword',
-        tier: 'T0',
-        tierNote: 'P0',
-        prydwenSlug: 'laevatain',
-        build: {
-          weapons: ['Signature Heat Sword', 'High ATK / Crit Sword'],
-          sets: ['Heat / Skill DMG Gear Set'],
-          mainStats: ['Primary: Intellect / Strength', 'Focus: Heat DMG & Skill DMG'],
-          substats: ['ATK%', 'CRIT Rate / DMG', 'Ultimate Gain Efficiency'],
-          skillPriority: 'Ultimate >= Battle Skill > Combo Skill > Basic',
-          notes:
-            'Carry Heat utama dengan burst AoE tinggi. Sangat diuntungkan oleh enabler Combustion / Heat Infliction.',
-        },
-      },
-      {
-        id: 'yvonne',
-        name: 'Yvonne',
-        rarity: 6,
-        element: 'Cryo',
-        role: 'DPS',
-        weaponType: 'Handcannon',
-        tier: 'T0',
-        tierNote: 'P0',
-        prydwenSlug: 'yvonne',
-        build: {
-          weapons: ['Signature Cryo Handcannon', 'Crit / Skill DMG Handcannon'],
-          sets: ['Cryo / Crit Gear Set'],
-          mainStats: ['Primary: Intellect / Agility', 'Focus: Cryo DMG & CRIT'],
-          substats: ['CRIT Rate / DMG', 'ATK%', 'Ultimate Gain Efficiency'],
-          skillPriority: 'Ultimate > Battle Skill > Combo Skill',
-          notes:
-            'Ranged Cryo Hypercarry unggulan di Umbral Monument dan Echoes of War.',
-        },
-      },
-      {
-        id: 'rossi',
-        name: 'Rossi',
-        rarity: 6,
-        element: 'Physical',
-        role: 'DPS',
-        weaponType: 'Sword',
-        tier: 'T0.5',
-        tierNote: 'P0',
-        prydwenSlug: 'rossi',
-        build: {
-          weapons: ['Physical / Crit Sword'],
-          sets: ['Physical / Combo Gear Set'],
-          mainStats: ['Primary: Strength / Agility', 'Focus: Physical DMG'],
-          substats: ['CRIT Rate / DMG', 'ATK%', 'Combo Skill DMG'],
-          skillPriority: 'Battle Skill = Combo Skill > Ultimate',
-          notes:
-            'Core DPS fleksibel untuk tim Rossi Core bersama Wulfgard, Endministrator, dan Gilberta.',
-        },
-      },
-      {
-        id: 'gilberta',
-        name: 'Gilberta',
-        rarity: 6,
-        element: 'Nature',
-        role: 'Support',
-        weaponType: 'Arts Unit',
-        tier: 'T0',
-        tierNote: 'P0',
-        prydwenSlug: 'gilberta',
-        build: {
-          weapons: ['Ultimate Gain / Support Arts Unit'],
-          sets: ['Frontiers Set (Team Buff / SP Recovery)'],
-          mainStats: ['Primary: Will / Intellect', 'Focus: Ultimate Gain & Buff Uptime'],
-          substats: ['Ultimate Gain Efficiency', 'Skill Haste', 'ATK%'],
-          skillPriority: 'Ultimate > Combo Skill > Battle Skill',
-          notes:
-            'Support crowd-control & amplifier serbaguna yang masuk di banyak komposisi tim top-tier.',
-        },
-      },
-      {
-        id: 'endministrator',
-        name: 'Endministrator',
-        rarity: 6,
-        element: 'Physical',
-        role: 'Sub-DPS',
-        weaponType: 'Sword',
-        tier: 'T1',
-        tierNote: 'Free',
-        prydwenSlug: 'endministrator',
-        build: {
-          weapons: ['Physical / Originium Sword'],
-          sets: ['Physical / Stagger Gear Set'],
-          mainStats: ['Primary: Agility / Strength', 'Focus: Physical DMG & Stagger'],
-          substats: ['ATK%', 'CRIT Rate / DMG', 'Stagger Efficiency'],
-          skillPriority: 'Combo Skill > Battle Skill > Ultimate',
-          notes:
-            'Karakter gratis yang sangat solid untuk memicu Originium Crystal dan Stagger cepat di tim Physical.',
-        },
-      },
-      {
-        id: 'kay',
-        name: 'Kay',
-        rarity: 6,
-        element: 'Heat',
-        role: 'Support',
-        weaponType: 'Arts Unit',
-        tier: 'T0.5',
-        tierNote: 'P0',
-        prydwenSlug: 'kay',
-        build: {
-          weapons: ['Sweet Deal (P0/P5)', 'SP Recovery / Ultimate Gain Weapon'],
-          sets: ['Frontiers Set (Armor + Gloves + Kits)'],
-          mainStats: ['Primary: Intellect / Will', 'Focus: Combo CD & SP Recovery'],
-          substats: ['Ultimate Gain Efficiency', 'Combo Skill Cooldown', 'ATK%'],
-          skillPriority: 'Combo Skill > Ultimate > Battle Skill',
-          notes:
-            'Cooldown Combo Skill rendah membuat uptime buff Frontiers hampir 100% sekaligus mempercepat SP recovery tim.',
-        },
-      },
-    ],
-    teams: [
-      {
-        id: 'rossi-core',
-        name: 'Rossi Core',
-        tier: 'T0',
-        archetype: 'Physical / Hybrid Core',
-        members: [
-          { name: 'Rossi', role: 'Main DPS' },
-          { name: 'Wulfgard', role: 'Sub-DPS / Enabler' },
-          { name: 'Endministrator', role: 'Sub-DPS / Stagger' },
-          { name: 'Gilberta', role: 'Support / CC' },
-        ],
-        substitutes: 'Gilberta -> Ardelia/Kay',
-        notes: 'Sinergi Combo Skill berantai cepat dengan Stagger tinggi untuk konten Umbral Monument.',
-      },
-      {
-        id: 'laevatain-hyper',
-        name: 'Laevatain Hyper',
-        tier: 'T0.5',
-        archetype: 'Heat Hypercarry',
-        members: [
-          { name: 'Laevatain', role: 'Main DPS' },
-          { name: 'Kay', role: 'SP / Buff Support' },
-          { name: 'Wulfgard', role: 'Heat Enabler' },
-          { name: 'Gilberta', role: 'Amplifier / Grouping' },
-        ],
-        substitutes: 'Wulfgard -> Antal/Akekuri',
-        notes: 'Fokus memaksimalkan jendela burst Ultimate Laevatain dengan uptime buff Frontiers dari Kay.',
-      },
-      {
-        id: 'yvonne-hyper',
-        name: 'Yvonne Hyper',
-        tier: 'T0.5',
-        archetype: 'Cryo Hypercarry',
-        members: [
-          { name: 'Yvonne', role: 'Main DPS' },
-          { name: 'Xaihi', role: 'Cryo Support' },
-          { name: 'Kay', role: 'SP / Buff Support' },
-          { name: 'Gilberta', role: 'Amplifier' },
-        ],
-        substitutes: 'Xaihi -> Estella/Snowshine',
-        notes: 'Rotasi Cryo konsisten untuk single-target boss maupun wave Umbral Monument.',
-      },
-    ],
+    characters: ENDFIELD_STARTER_CHARACTERS,
+    teams: ENDFIELD_STARTER_TEAMS,
   },
 
   silver_palace: {
     gameId: 'silver_palace',
-    sourceLabel: 'Prydwen.gg (Starter)',
-    sourceVersion: 'Launch / Des 2026',
+    sourceLabel: 'Prydwen.gg Tier List',
+    sourceVersion: 'Des 2026 (20 Unit)',
     updatedAt: STARTER_UPDATED_AT,
-    characters: [
-      {
-        id: 'cinderella',
-        name: 'Cinderella',
-        rarity: 5,
-        element: 'Gravitas',
-        role: 'Main DPS',
-        tier: 'T0',
-        tierNote: 'Launch Meta',
-        prydwenSlug: 'cinderella',
-        build: {
-          weapons: ['Signature 5★ Motive', 'CRIT / Skill DMG Motive'],
-          sets: ['4pc DPS Implement Set + Matching 5★ Epiphany'],
-          mainStats: ['CRIT Rate / CRIT DMG', 'ATK%', 'Elemental DMG%'],
-          substats: ['CRIT Rate', 'CRIT DMG', 'ATK%'],
-          skillPriority: 'Skill = Ultimate > Basic',
-          notes:
-            'Salah satu Main DPS terkuat di rilis awal Silver Palace. Sangat sinergis dengan Tinsley (Stun) dan Cynthia II (Buff).',
-        },
-      },
-      {
-        id: 'detective',
-        name: 'Detective',
-        rarity: 5,
-        element: 'Gravitas',
-        role: 'Main DPS',
-        tier: 'T1',
-        tierNote: 'Free MC',
-        prydwenSlug: 'detective',
-        build: {
-          weapons: ['Skill DMG / ATK% Motive'],
-          sets: ['Gravitas / Skill DMG Implement Set + 5★ Epiphany'],
-          mainStats: ['CRIT Rate / DMG', 'Gravitas DMG%', 'ATK%'],
-          substats: ['CRIT Rate / DMG', 'ATK%', 'Energy'],
-          skillPriority: 'Skill > Ultimate > Basic',
-          notes:
-            'Karakter utama gratis (Hero Gravitas Skill DPS) yang sangat layak di-build untuk tim pertama Thought Experiment.',
-        },
-      },
-      {
-        id: 'tinsley',
-        name: 'Tinsley',
-        rarity: 5,
-        element: 'Gravitas',
-        role: 'Stun',
-        tier: 'T0',
-        tierNote: 'Launch Meta',
-        prydwenSlug: 'tinsley',
-        build: {
-          weapons: ['Stun / Impact Motive'],
-          sets: ['Stun Build-up Implement Set + Utility Epiphany'],
-          mainStats: ['Impact / Stun', 'CRIT Rate', 'ATK%'],
-          substats: ['Impact', 'CRIT Rate / DMG', 'ATK%'],
-          skillPriority: 'Skill > Tactical Assault > Ultimate',
-          notes:
-            'Membangun Stun dengan cepat sembari menyumbang personal damage tinggi pada jendela Tactical Assault.',
-        },
-      },
-      {
-        id: 'cynthia-ii',
-        name: 'Cynthia II',
-        rarity: 5,
-        element: 'Resonance',
-        role: 'Support',
-        tier: 'T0',
-        tierNote: 'Launch Meta',
-        prydwenSlug: 'cynthia-ii',
-        build: {
-          weapons: ['Team Buff / Energy Motive'],
-          sets: ['Support Buff Implement Set + Team Epiphany'],
-          mainStats: ['Energy Regen', 'ATK% / Support Stat'],
-          substats: ['Energy Regen', 'ATK%', 'HP%'],
-          skillPriority: 'Ultimate = Skill',
-          notes:
-            'Buffer universal terkuat untuk menaikkan damage seluruh tim di berbagai archetype.',
-        },
-      },
-      {
-        id: 'gratia',
-        name: 'Gratia',
-        rarity: 5,
-        element: 'Glacies',
-        role: 'Sustain',
-        tier: 'T0.5',
-        tierNote: 'Launch Meta',
-        prydwenSlug: 'gratia',
-        build: {
-          weapons: ['Sustain / Battery Motive'],
-          sets: ['Healing / Battery Implement Set + Support Epiphany'],
-          mainStats: ['HP% / Healing', 'Energy Regen'],
-          substats: ['Energy Regen', 'HP%', 'DEF%'],
-          skillPriority: 'Ultimate > Skill',
-          notes:
-            'Kombinasi Sustain, Battery Energy, dan Buffer tim. Upgrade langsung dari Firtho untuk tim F2P maupun premium.',
-        },
-      },
-      {
-        id: 'morgane',
-        name: 'Morgane',
-        rarity: 5,
-        element: 'Ferrugo',
-        role: 'Support',
-        tier: 'T0.5',
-        tierNote: 'Gravekeeper',
-        prydwenSlug: 'morgane',
-        build: {
-          weapons: ['Ferrugo Resonance Motive'],
-          sets: ['Resonance Support Implement Set + Ferrugo Epiphany'],
-          mainStats: ['Resonance / Energy', 'ATK%'],
-          substats: ['Energy Regen', 'Resonance', 'CRIT'],
-          skillPriority: 'Skill = Ultimate',
-          notes:
-            'Support Resonance Ferrugo spesialis yang memperkuat komposisi berbasis reaksi Ferrugo.',
-        },
-      },
-    ],
-    teams: [
-      {
-        id: 'cinderella-best-team',
-        name: 'Cinderella Best Team',
-        tier: 'T0',
-        archetype: 'Premium Carry',
-        members: [
-          { name: 'Cinderella', role: 'Main DPS' },
-          { name: 'Tinsley', role: 'Stun / Sub-DPS' },
-          { name: 'Cynthia II', role: 'General Buffer' },
-          { name: 'Gratia', role: 'Sustain / Battery' },
-        ],
-        substitutes: 'Gratia -> Firtho (F2P)',
-        notes: 'Komposisi rilis terbaik Cinderella: Tinsley cepat memecah Stun, Cynthia II memberi buff, Gratia menjaga Energy & HP.',
-      },
-      {
-        id: 'detective-best-team',
-        name: 'Detective Gravitas Team',
-        tier: 'T1',
-        archetype: 'Gravitas Skill DPS',
-        members: [
-          { name: 'Detective', role: 'Main DPS' },
-          { name: 'Tinsley', role: 'Stun / Sub-DPS' },
-          { name: 'Susan', role: 'Buffer' },
-          { name: 'Gratia', role: 'Sustain / Battery' },
-        ],
-        substitutes: 'Susan -> Cynthia II; Gratia -> Firtho',
-        notes: 'Tim Gravitas standar yang ramah pemain baru dan kuat untuk membersihkan Thought Experiment.',
-      },
-    ],
+    characters: SILVER_PALACE_STARTER_CHARACTERS,
+    teams: SILVER_PALACE_STARTER_TEAMS,
   },
 };
