@@ -41,6 +41,13 @@ export const DEFAULT_QUICK_LINKS: QuickLinkItem[] = [
     url: 'https://genshin-impact.fandom.com/wiki/Genshin_Impact_Wiki',
     category: 'wiki',
   },
+  {
+    id: 'builtin_genshin_prydwen',
+    gameId: 'genshin',
+    label: 'Prydwen Build/Tier',
+    url: 'https://www.prydwen.gg/genshin-impact/',
+    category: 'guide',
+  },
 
   // Honkai: Star Rail
   {
@@ -88,6 +95,13 @@ export const DEFAULT_QUICK_LINKS: QuickLinkItem[] = [
     category: 'wiki',
   },
   {
+    id: 'builtin_endfield_prydwen',
+    gameId: 'endfield',
+    label: 'Prydwen Build/Tier',
+    url: 'https://www.prydwen.gg/arknights-endfield/',
+    category: 'guide',
+  },
+  {
     id: 'builtin_endfield_official',
     gameId: 'endfield',
     label: 'Endfield Official',
@@ -102,6 +116,13 @@ export const DEFAULT_QUICK_LINKS: QuickLinkItem[] = [
     label: 'Silver Palace Tracker',
     url: 'https://silverpalacetracker.com/en/calendar',
     category: 'wiki',
+  },
+  {
+    id: 'builtin_silver_prydwen',
+    gameId: 'silver_palace',
+    label: 'Prydwen Build/Tier',
+    url: 'https://www.prydwen.gg/silver-palace/',
+    category: 'guide',
   },
   {
     id: 'builtin_silver_x',

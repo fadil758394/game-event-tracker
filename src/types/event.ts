@@ -310,7 +310,63 @@ export interface EndgameSyncResponse {
   items: Record<string, EndgameSyncItem>;
 }
 
-export type DashboardTab = 'all' | 'overview' | 'timeline' | 'planner' | 'feed';
+export type DashboardTab =
+  | 'all'
+  | 'overview'
+  | 'timeline'
+  | 'planner'
+  | 'meta'
+  | 'feed';
+
+export type MetaTier = 'T0' | 'T0.5' | 'T1' | 'T1.5' | 'T2' | 'T3' | 'Unranked';
+
+export interface MetaCharacterBuild {
+  weapons: string[];
+  sets: string[];
+  mainStats: string[];
+  substats: string[];
+  skillPriority: string;
+  notes: string;
+}
+
+export interface MetaCharacterEntry {
+  id: string;
+  name: string;
+  rarity: number;
+  element: string;
+  role: string;
+  weaponType?: string;
+  tier: MetaTier;
+  tierNote?: string;
+  prydwenSlug?: string;
+  imageUrl?: string;
+  build: MetaCharacterBuild;
+}
+
+export interface MetaTeamMember {
+  name: string;
+  role: string;
+}
+
+export interface MetaTeamEntry {
+  id: string;
+  name: string;
+  tier: MetaTier;
+  archetype: string;
+  members: MetaTeamMember[];
+  substitutes?: string;
+  notes?: string;
+}
+
+export interface GameMetaGuide {
+  gameId: GameId;
+  sourceLabel: string;
+  sourceVersion: string;
+  characters: MetaCharacterEntry[];
+  teams: MetaTeamEntry[];
+  /** UTC epoch milliseconds */
+  updatedAt: number;
+}
 
 export interface PrefarmItem {
   id: string;
@@ -365,5 +421,6 @@ export interface PullHistoryFormValues {
   pulledAt: number;
   notes?: string;
 }
+
 
 

@@ -189,6 +189,21 @@ rules_version = '2';
 //   - livestreamAt: timestamp | null (optional, UTC)
 //   - updatedAt: timestamp (required, UTC)
 //
+// Collection: meta_guides
+// Document ID: gameId ('genshin' | 'hsr' | 'endfield' | 'silver_palace')
+// Access:
+//   - read: owner only (supports collection listener)
+//   - create, update: owner only; `gameId` must be in the 4-game allowlist and
+//     satisfy strict 6-field schema validation
+//   - delete: owner only; `gameId` must be in the 4-game allowlist
+// Fields (6 required; no extraneous fields allowed):
+//   - gameId: string (required, must equal document ID in the 4-game allowlist)
+//   - sourceLabel: string (required, 1..80 chars)
+//   - sourceVersion: string (required, 1..80 chars)
+//   - characters: list (required, <= 250 items)
+//   - teams: list (required, <= 100 items)
+//   - updatedAt: timestamp (required, UTC)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -678,6 +693,34 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMetaGuide(gameId, data) {
+      let requiredFields = [
+        'gameId',
+        'sourceLabel',
+        'sourceVersion',
+        'characters',
+        'teams',
+        'updatedAt'
+      ];
+
+      return isValidGameId(gameId) &&
+        hasOnlyAllowedFields(requiredFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidGameId(data.gameId) &&
+        data.gameId == gameId &&
+        data.sourceLabel is string &&
+        data.sourceLabel.size() > 0 &&
+        data.sourceLabel.size() <= 80 &&
+        data.sourceVersion is string &&
+        data.sourceVersion.size() > 0 &&
+        data.sourceVersion.size() <= 80 &&
+        data.characters is list &&
+        data.characters.size() <= 250 &&
+        data.teams is list &&
+        data.teams.size() <= 100 &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -834,6 +877,20 @@ service cloud.firestore {
 
       allow create, update: if isOwner() &&
         isValidPatchOverride(gameId, request.resource.data);
+
+      allow delete: if isOwner() &&
+        isValidGameId(gameId);
+    }
+
+    // Meta guides collection: single-owner CRUD for per-game tier lists,
+    // character builds, and team comps. Restricted to the 4-game allowlist.
+    // Supports: onSnapshot(collection(db, 'meta_guides')), setDoc (upsert),
+    // and deleteDoc (resetGameToStarter).
+    match /meta_guides/{gameId} {
+      allow read: if isOwner();
+
+      allow create, update: if isOwner() &&
+        isValidMetaGuide(gameId, request.resource.data);
 
       allow delete: if isOwner() &&
         isValidGameId(gameId);

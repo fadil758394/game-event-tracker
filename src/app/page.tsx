@@ -10,6 +10,7 @@ import {
   LogIn,
   Newspaper,
   ShieldAlert,
+  Trophy,
   X,
 } from 'lucide-react';
 import { AccountConnectModal } from '@/components/AccountConnectModal';
@@ -23,6 +24,7 @@ import { GachaPlannerPanel } from '@/components/GachaPlannerPanel';
 import { GameProfilePanel } from '@/components/GameProfilePanel';
 import { Header } from '@/components/Header';
 import { HiddenEventsModal } from '@/components/HiddenEventsModal';
+import { MetaGuidesPanel } from '@/components/MetaGuidesPanel';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { PatchCyclePanel } from '@/components/PatchCyclePanel';
 import { PrefarmTrackerPanel } from '@/components/PrefarmTrackerPanel';
@@ -48,6 +50,7 @@ import { useEndgameTracker } from '@/hooks/useEndgameTracker';
 import { useEvents } from '@/hooks/useEvents';
 import { useGachaPlans } from '@/hooks/useGachaPlans';
 import { useGameProfiles } from '@/hooks/useGameProfiles';
+import { useMetaGuides } from '@/hooks/useMetaGuides';
 import { usePatchOverrides } from '@/hooks/usePatchOverrides';
 import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
 import { usePrefarmPlans } from '@/hooks/usePrefarmPlans';
@@ -99,6 +102,7 @@ const DASHBOARD_TABS: Array<{
   { id: 'overview', label: 'Ringkasan', icon: ListChecks },
   { id: 'timeline', label: 'Timeline', icon: CalendarRange },
   { id: 'planner', label: 'Planner & Kode', icon: Gift },
+  { id: 'meta', label: 'Meta & Build', icon: Trophy },
   { id: 'feed', label: 'Berita & X', icon: Newspaper },
 ];
 
@@ -179,6 +183,17 @@ export default function HomePage() {
     canSyncCloud,
     userCredentials: userSyncCredentials,
   });
+  const {
+    guides: metaGuides,
+    customGames: metaCustomGames,
+    error: metaGuidesError,
+    upsertCharacter: upsertMetaCharacter,
+    deleteCharacter: deleteMetaCharacter,
+    upsertTeam: upsertMetaTeam,
+    deleteTeam: deleteMetaTeam,
+    importGuide: importMetaGuide,
+    resetGameToStarter: resetMetaGame,
+  } = useMetaGuides(canSyncCloud);
   const {
     posts: pinnedXPosts,
     error: pinnedXError,
@@ -899,9 +914,27 @@ export default function HomePage() {
   const currentHref =
     typeof window !== 'undefined' ? window.location.href : '/';
 
+  const ownedCharacterNamesByGame = useMemo<Record<GameId, string[]>>(() => {
+    const map: Record<GameId, string[]> = {
+      genshin: [],
+      hsr: [],
+      endfield: [],
+      silver_palace: [],
+    };
+    if (!profilesData?.profiles) return map;
+    for (const gid of GAME_ORDER) {
+      const profile = profilesData.profiles[gid];
+      if (profile?.characters) {
+        map[gid] = profile.characters.map((c) => c.name).filter(Boolean);
+      }
+    }
+    return map;
+  }, [profilesData]);
+
   const showOverview = activeTab === 'all' || activeTab === 'overview';
   const showTimeline = activeTab === 'all' || activeTab === 'timeline';
   const showPlanner = activeTab === 'all' || activeTab === 'planner';
+  const showMeta = activeTab === 'all' || activeTab === 'meta';
   const showFeed = activeTab === 'all' || activeTab === 'feed';
 
   return (
@@ -1228,6 +1261,22 @@ export default function HomePage() {
                   onDeleteEntry={deletePullEntry}
                 />
               </>
+            )}
+
+            {showMeta && (
+              <MetaGuidesPanel
+                guides={metaGuides}
+                customGames={metaCustomGames}
+                selectedGames={selectedGames}
+                ownedCharacterNamesByGame={ownedCharacterNamesByGame}
+                error={metaGuidesError}
+                onUpsertCharacter={upsertMetaCharacter}
+                onDeleteCharacter={deleteMetaCharacter}
+                onUpsertTeam={upsertMetaTeam}
+                onDeleteTeam={deleteMetaTeam}
+                onImportGuide={importMetaGuide}
+                onResetGame={resetMetaGame}
+              />
             )}
 
             {showFeed && (
