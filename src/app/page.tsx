@@ -60,6 +60,7 @@ import { isPanelVisible } from '@/lib/dashboardLayout';
 import { ENDGAME_MODES, getEndgameCycleInfo } from '@/lib/endgame';
 import { OWNER_EMAIL, isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER } from '@/lib/games';
+import { PullItemIconMap, normalizePullItemKey } from '@/lib/pullIcons';
 import { resolveQuickLinks } from '@/lib/quickLinks';
 import {
   UserSyncCredentials,
@@ -822,6 +823,35 @@ export default function HomePage() {
     return map;
   }, [profilesData]);
 
+  const pullItemIconMap = useMemo<PullItemIconMap>(() => {
+    const map: PullItemIconMap = {
+      genshin: {},
+      hsr: {},
+      endfield: {},
+      silver_palace: {},
+    };
+    for (const gid of GAME_ORDER) {
+      const target = map[gid]!;
+      const guide = metaGuides[gid];
+      if (guide?.characters) {
+        for (const ch of guide.characters) {
+          if (ch.name && ch.imageUrl) {
+            target[normalizePullItemKey(ch.name)] = ch.imageUrl;
+          }
+        }
+      }
+      const profile = profilesData?.profiles?.[gid];
+      if (profile?.characters) {
+        for (const ch of profile.characters) {
+          if (ch.name && ch.iconUrl) {
+            target[normalizePullItemKey(ch.name)] = ch.iconUrl;
+          }
+        }
+      }
+    }
+    return map;
+  }, [metaGuides, profilesData]);
+
   const showOverview = activeTab === 'all' || activeTab === 'overview';
   const showTimeline = activeTab === 'all' || activeTab === 'timeline';
   const showPlanner = activeTab === 'all' || activeTab === 'planner';
@@ -1121,6 +1151,7 @@ export default function HomePage() {
                 onDeletePrefarmPlan={deletePrefarmPlan}
                 pullHistory={pullHistory}
                 pullHistoryError={pullHistoryError}
+                pullItemIconMap={pullItemIconMap}
                 onAddPullEntry={addPullEntry}
                 onImportPullEntries={addPullEntriesBatch}
                 onDeletePullEntry={deletePullEntry}

@@ -5,6 +5,7 @@ import { PrefarmTrackerPanel } from '@/components/PrefarmTrackerPanel';
 import { PullHistoryPanel } from '@/components/PullHistoryPanel';
 import { RedeemCodesPanel } from '@/components/RedeemCodesPanel';
 import { DashboardPanelId, isPanelVisible } from '@/lib/dashboardLayout';
+import { PullItemIconMap } from '@/lib/pullIcons';
 import {
   GachaPlan,
   GachaPlanFormValues,
@@ -47,6 +48,7 @@ interface PlannerSectionProps {
   onDeletePrefarmPlan: (id: string) => Promise<void>;
   pullHistory: PullHistoryEntry[];
   pullHistoryError: string | null;
+  pullItemIconMap?: PullItemIconMap;
   onAddPullEntry: (values: PullHistoryFormValues) => Promise<void>;
   onImportPullEntries: (items: PullHistoryFormValues[]) => Promise<number>;
   onDeletePullEntry: (id: string) => Promise<void>;
@@ -74,6 +76,7 @@ export function PlannerSection({
   onDeletePrefarmPlan,
   pullHistory,
   pullHistoryError,
+  pullItemIconMap,
   onAddPullEntry,
   onImportPullEntries,
   onDeletePullEntry,
@@ -123,6 +126,7 @@ export function PlannerSection({
           selectedGames={selectedGames}
           now={now}
           error={pullHistoryError}
+          itemIconMap={pullItemIconMap}
           onAddEntry={onAddPullEntry}
           onImportEntries={onImportPullEntries}
           onDeleteEntry={onDeletePullEntry}

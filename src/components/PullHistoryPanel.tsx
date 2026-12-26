@@ -10,13 +10,17 @@ import {
   RefreshCw,
   Sparkles,
   Star,
+  Swords,
   Trash2,
   Upload,
+  User,
   X,
 } from 'lucide-react';
 import { GAME_ORDER, GAMES } from '@/lib/games';
+import { PullItemIconMap, resolvePullItemIconUrls } from '@/lib/pullIcons';
 import { deduplicatePullImports, parsePullImport } from '@/lib/pullImport';
 import {
+  calculateBannerBreakdown,
   calculatePityDistribution,
   calculatePullStats,
 } from '@/lib/pullStats';
@@ -39,6 +43,7 @@ interface PullHistoryPanelProps {
   selectedGames: GameId[];
   now: number;
   error: string | null;
+  itemIconMap?: PullItemIconMap;
   onAddEntry: (values: PullHistoryFormValues) => Promise<void>;
   onImportEntries?: (items: PullHistoryFormValues[]) => Promise<number>;
   onDeleteEntry: (id: string) => Promise<void>;
@@ -94,15 +99,80 @@ interface HsrSyncSummary {
   uid: string | null;
 }
 
+function PullItemAvatar({
+  gameId,
+  bannerType,
+  itemName,
+  iconMap,
+}: {
+  gameId: GameId;
+  bannerType: PullBannerType;
+  itemName: string;
+  iconMap?: PullItemIconMap;
+}) {
+  const candidates = useMemo(
+    () => resolvePullItemIconUrls(gameId, bannerType, itemName, iconMap),
+    [bannerType, gameId, iconMap, itemName]
+  );
+  const [idx, setIdx] = useState(0);
+  const currentUrl = candidates[idx];
+  const isWeapon = bannerType === 'weapon';
+
+  return (
+    <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-amber-400/45 bg-gradient-to-br from-amber-500/20 via-yellow-500/10 to-slate-900 shadow-inner">
+      {currentUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={currentUrl}
+          alt={itemName}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setIdx((prev) => prev + 1)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center text-amber-200">
+          {isWeapon ? (
+            <Swords className="h-4 w-4 text-amber-300" />
+          ) : (
+            <span className="text-[11px] font-bold tracking-tight">
+              {itemName.trim().slice(0, 2).toUpperCase()}
+            </span>
+          )}
+        </div>
+      )}
+      <span
+        className="absolute bottom-0 right-0 flex h-4 w-4 items-center justify-center rounded-tl-md bg-slate-950/85 text-amber-300"
+        title={BANNER_LABELS[bannerType]}
+      >
+        {isWeapon ? (
+          <Swords className="h-2.5 w-2.5" />
+        ) : bannerType === 'standard' ? (
+          <Star className="h-2.5 w-2.5" />
+        ) : (
+          <User className="h-2.5 w-2.5" />
+        )}
+      </span>
+    </div>
+  );
+}
+
 export function PullHistoryPanel({
   entries,
   selectedGames,
   now,
   error,
+  itemIconMap,
   onAddEntry,
   onImportEntries,
   onDeleteEntry,
 }: PullHistoryPanelProps) {
+  const [activeGame, setActiveGame] = useState<GameId>(
+    selectedGames[0] ?? 'genshin'
+  );
+  const [activeBannerFilter, setActiveBannerFilter] = useState<
+    'all' | PullBannerType
+  >('all');
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [showAllEntries, setShowAllEntries] = useState(false);
@@ -143,9 +213,39 @@ export function PullHistoryPanel({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const countsByGame = useMemo(() => {
+    const counts: Record<GameId, number> = {
+      genshin: 0,
+      hsr: 0,
+      endfield: 0,
+      silver_palace: 0,
+    };
+    for (const e of entries) {
+      counts[e.gameId] = (counts[e.gameId] ?? 0) + 1;
+    }
+    return counts;
+  }, [entries]);
+
+  const effectiveGame: GameId = selectedGames.includes(activeGame)
+    ? activeGame
+    : (selectedGames[0] ?? 'genshin');
+
+  const gameEntries = useMemo(
+    () => entries.filter((e) => e.gameId === effectiveGame),
+    [effectiveGame, entries]
+  );
+
+  const bannerBreakdown = useMemo(
+    () => calculateBannerBreakdown(gameEntries),
+    [gameEntries]
+  );
+
   const visibleEntries = useMemo(
-    () => entries.filter((e) => selectedGames.includes(e.gameId)),
-    [entries, selectedGames]
+    () =>
+      activeBannerFilter === 'all'
+        ? gameEntries
+        : gameEntries.filter((e) => e.bannerType === activeBannerFilter),
+    [activeBannerFilter, gameEntries]
   );
 
   const stats = useMemo(
@@ -192,7 +292,8 @@ export function PullHistoryPanel({
   const openForm = () => {
     setImportOpen(false);
     setHsrSyncOpen(false);
-    setGameId(selectedGames[0] ?? 'genshin');
+    setGameId(effectiveGame);
+    setBannerType(activeBannerFilter === 'all' ? 'character' : activeBannerFilter);
     setPulledAtInput(now > 0 ? toWibDateTimeInput(now) : '');
     setFormError(null);
     setFormOpen(true);
@@ -201,7 +302,7 @@ export function PullHistoryPanel({
   const openImport = () => {
     setFormOpen(false);
     setHsrSyncOpen(false);
-    setImportGameId(selectedGames[0] ?? 'genshin');
+    setImportGameId(effectiveGame);
     setImportMessage(null);
     setImportOpen((v) => !v);
   };
@@ -209,6 +310,7 @@ export function PullHistoryPanel({
   const openHsrSync = () => {
     setFormOpen(false);
     setImportOpen(false);
+    setActiveGame('hsr');
     setHsrSyncError(null);
     setHsrSyncOpen((v) => !v);
   };
@@ -380,6 +482,7 @@ export function PullHistoryPanel({
         pulledAt,
         notes: notes.trim(),
       });
+      setActiveGame(gameId);
       setItemName('');
       setNotes('');
       setFormOpen(false);
@@ -391,6 +494,53 @@ export function PullHistoryPanel({
       setSubmitting(false);
     }
   };
+
+  const activeGameMeta = GAMES[effectiveGame];
+  const weaponBannerTitle =
+    effectiveGame === 'hsr' ? 'Light Cone' : 'Weapon Banner';
+
+  const bannerCards: Array<{
+    key: PullBannerType;
+    title: string;
+    icon: typeof User;
+    accentCls: string;
+    stats: ReturnType<typeof calculatePullStats>;
+    currentPity?: number;
+  }> = [
+    {
+      key: 'character',
+      title: 'Karakter',
+      icon: User,
+      accentCls: 'text-sky-300 border-sky-500/35 bg-sky-500/10',
+      stats: bannerBreakdown.character,
+      currentPity:
+        effectiveGame === 'hsr' && hsrSyncSummary
+          ? hsrSyncSummary.currentPityByBanner.character
+          : undefined,
+    },
+    {
+      key: 'weapon',
+      title: weaponBannerTitle,
+      icon: Swords,
+      accentCls: 'text-amber-300 border-amber-500/35 bg-amber-500/10',
+      stats: bannerBreakdown.weapon,
+      currentPity:
+        effectiveGame === 'hsr' && hsrSyncSummary
+          ? hsrSyncSummary.currentPityByBanner.weapon
+          : undefined,
+    },
+    {
+      key: 'standard',
+      title: 'Standard',
+      icon: Star,
+      accentCls: 'text-purple-300 border-purple-500/35 bg-purple-500/10',
+      stats: bannerBreakdown.standard,
+      currentPity:
+        effectiveGame === 'hsr' && hsrSyncSummary
+          ? hsrSyncSummary.currentPityByBanner.standard
+          : undefined,
+    },
+  ];
 
   return (
     <section
@@ -407,10 +557,10 @@ export function PullHistoryPanel({
               id="pull-history-heading"
               className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
             >
-              5-Star Pull History &amp; 50/50 Tracker
+              5-Star Pull History &amp; Pity Tracker
             </h2>
             <p className="text-xs text-slate-400">
-              Sync langsung Warp HSR, import Paimon.moe / SRS / CSV, atau catat manual
+              Terpisah per game &amp; banner (Karakter, Weapon/LC, Standard) — sync HSR, import Excel/JSON/CSV
             </p>
           </div>
         </div>
@@ -441,7 +591,7 @@ export function PullHistoryPanel({
             ) : (
               <Upload className="h-3.5 w-3.5" />
             )}
-            <span>{importOpen ? 'Tutup Import' : 'Import JSON/CSV'}</span>
+            <span>{importOpen ? 'Tutup Import' : 'Import Excel/JSON/CSV'}</span>
           </button>
 
           <button
@@ -456,6 +606,43 @@ export function PullHistoryPanel({
         </div>
       </div>
 
+      {/* Tab per Game (Genshin, HSR, Endfield, Silver Palace) */}
+      <div
+        role="tablist"
+        aria-label="Pilih game untuk Pull Tracker"
+        className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800/80 bg-[#0c1018] p-1.5"
+      >
+        {GAME_ORDER.filter((gid) => selectedGames.includes(gid)).map((gid) => {
+          const g = GAMES[gid];
+          const isActive = effectiveGame === gid;
+          const count = countsByGame[gid] ?? 0;
+          return (
+            <button
+              key={gid}
+              role="tab"
+              aria-selected={isActive}
+              type="button"
+              onClick={() => {
+                setActiveGame(gid);
+                setActiveBannerFilter('all');
+                setShowAllEntries(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                isActive
+                  ? g.pillActiveClass
+                  : 'border-transparent text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full ${g.dotClass}`} />
+              <span>{g.shortName}</span>
+              <span className="rounded-full bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10px]">
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       {error && (
         <div
           role="alert"
@@ -465,46 +652,149 @@ export function PullHistoryPanel({
         </div>
       )}
 
-      {/* Summary Stats */}
-      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-800/80 bg-[#0c1018] p-3">
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">
-            Total B5
-          </span>
-          <p className="mt-0.5 font-mono text-lg font-bold text-yellow-300">
-            {stats.totalFiveStars}
-          </p>
+      {/* Kartu Pity Masing-Masing Banner (Karakter, Weapon/LC, Standard) */}
+      <div className="mb-4 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+        {bannerCards.map((card) => {
+          const Icon = card.icon;
+          const selected = activeBannerFilter === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() =>
+                setActiveBannerFilter((prev) =>
+                  prev === card.key ? 'all' : card.key
+                )
+              }
+              className={`rounded-xl border p-3.5 text-left transition ${
+                selected
+                  ? 'border-sky-400/60 bg-sky-500/10 ring-1 ring-sky-400/30'
+                  : 'border-slate-800/90 bg-[#0c1018] hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-100">
+                  <span
+                    className={`flex h-6 w-6 items-center justify-center rounded-lg border ${card.accentCls}`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                  </span>
+                  {card.title}
+                </span>
+                <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-yellow-300">
+                  {card.stats.totalFiveStars} B5
+                </span>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-slate-800/70 pt-2.5">
+                <div>
+                  <span className="block text-[10px] text-slate-500">
+                    Avg Pity
+                  </span>
+                  <span className="font-mono text-sm font-bold text-slate-100">
+                    {card.stats.totalFiveStars > 0
+                      ? card.stats.averagePity
+                      : '-'}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-slate-500">
+                    Tercepat
+                  </span>
+                  <span className="font-mono text-sm font-bold text-sky-300">
+                    {card.stats.earliestPity !== null
+                      ? card.stats.earliestPity
+                      : '-'}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-slate-500">
+                    {card.key === 'standard' ? 'Total Pull' : 'Win 50/50'}
+                  </span>
+                  <span className="font-mono text-sm font-bold text-emerald-300">
+                    {card.key === 'standard'
+                      ? card.stats.totalPullsSpent || '-'
+                      : card.stats.fiftyFiftyWinRate !== null
+                        ? `${card.stats.fiftyFiftyWinRate}%`
+                        : '-'}
+                  </span>
+                </div>
+              </div>
+
+              {card.currentPity !== undefined && (
+                <div className="mt-2 rounded-lg bg-purple-500/15 px-2 py-1 font-mono text-[10px] text-purple-200">
+                  Pity berjalan saat ini: <strong>{card.currentPity}</strong>
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Sub-filter Banner + Ringkasan Aktif */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'all', label: `Semua (${gameEntries.length})` },
+              {
+                id: 'character',
+                label: `Karakter (${bannerBreakdown.character.totalFiveStars})`,
+              },
+              {
+                id: 'weapon',
+                label: `${weaponBannerTitle} (${bannerBreakdown.weapon.totalFiveStars})`,
+              },
+              {
+                id: 'standard',
+                label: `Standard (${bannerBreakdown.standard.totalFiveStars})`,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = activeBannerFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveBannerFilter(tab.id);
+                  setShowAllEntries(false);
+                }}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  active
+                    ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                    : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
-        <div className="rounded-xl border border-slate-800/80 bg-[#0c1018] p-3">
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">
-            Rata-rata Pity
+
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-400">
+          <span>
+            Total: <strong className="text-yellow-300">{stats.totalFiveStars} B5</strong>
           </span>
-          <p className="mt-0.5 font-mono text-lg font-bold text-slate-100">
-            {stats.totalFiveStars > 0 ? stats.averagePity : '-'}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-800/80 bg-[#0c1018] p-3">
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">
-            Win-Rate 50/50
-          </span>
-          <p className="mt-0.5 font-mono text-lg font-bold text-emerald-300">
-            {stats.fiftyFiftyWinRate !== null
-              ? `${stats.fiftyFiftyWinRate}%`
-              : '-'}
-          </p>
-          {stats.fiftyFiftyWins + stats.fiftyFiftyLosses > 0 && (
-            <span className="font-mono text-[10px] text-slate-500">
-              {stats.fiftyFiftyWins}W / {stats.fiftyFiftyLosses}L
-            </span>
+          {stats.totalFiveStars > 0 && (
+            <>
+              <span>•</span>
+              <span>
+                Avg Pity: <strong className="text-slate-200">{stats.averagePity}</strong>
+              </span>
+            </>
           )}
-        </div>
-        <div className="rounded-xl border border-slate-800/80 bg-[#0c1018] p-3">
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">
-            Pity Tercepat
-          </span>
-          <p className="mt-0.5 font-mono text-lg font-bold text-sky-300">
-            {stats.earliestPity !== null ? `${stats.earliestPity}` : '-'}
-          </p>
+          {stats.fiftyFiftyWinRate !== null && (
+            <>
+              <span>•</span>
+              <span>
+                50/50:{' '}
+                <strong className="text-emerald-300">
+                  {stats.fiftyFiftyWinRate}% ({stats.fiftyFiftyWins}W/{stats.fiftyFiftyLosses}L)
+                </strong>
+              </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -515,17 +805,27 @@ export function PullHistoryPanel({
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                 <BarChart3 className="h-3.5 w-3.5 text-amber-300" />
-                <span>Distribusi Pity</span>
+                <span>
+                  Distribusi Pity — {activeGameMeta.shortName}
+                  {activeBannerFilter !== 'all'
+                    ? ` (${BANNER_LABELS[activeBannerFilter]})`
+                    : ''}
+                </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-slate-400">
                 {distribution.characterAvgPity !== null && (
                   <span className="rounded bg-slate-900 px-1.5 py-0.5">
-                    Char avg: <strong className="text-slate-200">{distribution.characterAvgPity}</strong>
+                    Char: <strong className="text-slate-200">{distribution.characterAvgPity}</strong>
                   </span>
                 )}
                 {distribution.weaponAvgPity !== null && (
                   <span className="rounded bg-slate-900 px-1.5 py-0.5">
-                    Weap avg: <strong className="text-slate-200">{distribution.weaponAvgPity}</strong>
+                    Weap: <strong className="text-slate-200">{distribution.weaponAvgPity}</strong>
+                  </span>
+                )}
+                {distribution.standardAvgPity !== null && (
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5">
+                    Std: <strong className="text-slate-200">{distribution.standardAvgPity}</strong>
                   </span>
                 )}
               </div>
@@ -584,7 +884,7 @@ export function PullHistoryPanel({
                   <div
                     key={entry.id}
                     className="group flex h-full flex-1 flex-col items-center justify-end gap-1"
-                    title={`${entry.itemName} (${GAMES[entry.gameId].shortName}) • Pity ${entry.pity} • ${RESULT_BADGE[entry.result].label}`}
+                    title={`${entry.itemName} (${BANNER_LABELS[entry.bannerType]}) • Pity ${entry.pity} • ${RESULT_BADGE[entry.result].label}`}
                   >
                     <span className="font-mono text-[9px] font-bold text-slate-400 group-hover:text-slate-100">
                       {entry.pity}
@@ -832,6 +1132,7 @@ export function PullHistoryPanel({
         </div>
       )}
 
+      {/* Manual Entry Form */}
       {formOpen && (
         <form
           onSubmit={handleSubmit}
@@ -870,7 +1171,7 @@ export function PullHistoryPanel({
                 maxLength={100}
                 value={itemName}
                 onChange={(e) => setItemName(e.target.value)}
-                placeholder="Mis. Furina / Acheron"
+                placeholder="Mis. Furina / Staff of Homa"
                 className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-600 outline-none focus:border-yellow-400/60"
               />
             </div>
@@ -963,16 +1264,22 @@ export function PullHistoryPanel({
         </form>
       )}
 
+      {/* Daftar Pull B5 */}
       {visibleEntries.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-800 bg-[#0c1018]/60 px-4 py-6 text-center text-xs text-slate-500">
-          Belum ada catatan pull B5 untuk filter game saat ini. Klik{' '}
-          <strong className="text-slate-300">Catat Pull B5</strong> setiap kali dapat karakter/senjata B5.
+          Belum ada catatan pull B5 untuk{' '}
+          <strong className="text-slate-300">{activeGameMeta.name}</strong>
+          {activeBannerFilter !== 'all'
+            ? ` (${BANNER_LABELS[activeBannerFilter]})`
+            : ''}
+          . Klik <strong className="text-slate-300">Catat Pull B5</strong>,{' '}
+          <strong className="text-slate-300">Import Excel/JSON/CSV</strong>, atau{' '}
+          <strong className="text-slate-300">Sync HSR Warp</strong>.
         </div>
       ) : (
         <div className="space-y-2">
           {(showAllEntries ? visibleEntries : visibleEntries.slice(0, 20)).map(
             (entry) => {
-              const game = GAMES[entry.gameId];
               const resMeta = RESULT_BADGE[entry.result];
               const pityColor =
                 entry.pity <= 40
@@ -984,17 +1291,16 @@ export function PullHistoryPanel({
               return (
                 <div
                   key={entry.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-[#151a26] px-3.5 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-[#151a26] px-3 py-2.5"
                 >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`}
-                      />
-                      {game.shortName}
-                    </span>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <PullItemAvatar
+                      key={`${entry.gameId}-${entry.bannerType}-${entry.itemName}`}
+                      gameId={entry.gameId}
+                      bannerType={entry.bannerType}
+                      itemName={entry.itemName}
+                      iconMap={itemIconMap}
+                    />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate text-xs font-bold text-slate-100 sm:text-sm">

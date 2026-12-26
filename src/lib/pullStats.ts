@@ -66,6 +66,33 @@ export interface PityDistributionSummary {
   buckets: PityDistributionBucket[];
   characterAvgPity: number | null;
   weaponAvgPity: number | null;
+  standardAvgPity: number | null;
+}
+
+export interface BannerBreakdownStats {
+  character: PullHistoryStats;
+  weapon: PullHistoryStats;
+  standard: PullHistoryStats;
+}
+
+export function calculateBannerBreakdown(
+  entries: PullHistoryEntry[]
+): BannerBreakdownStats {
+  const character: PullHistoryEntry[] = [];
+  const weapon: PullHistoryEntry[] = [];
+  const standard: PullHistoryEntry[] = [];
+
+  for (const e of entries) {
+    if (e.bannerType === 'weapon') weapon.push(e);
+    else if (e.bannerType === 'standard') standard.push(e);
+    else character.push(e);
+  }
+
+  return {
+    character: calculatePullStats(character),
+    weapon: calculatePullStats(weapon),
+    standard: calculatePullStats(standard),
+  };
 }
 
 export function calculatePityDistribution(
@@ -80,6 +107,8 @@ export function calculatePityDistribution(
   let charCount = 0;
   let weapSum = 0;
   let weapCount = 0;
+  let stdSum = 0;
+  let stdCount = 0;
 
   for (const e of entries) {
     const p = Math.max(1, e.pity);
@@ -94,6 +123,9 @@ export function calculatePityDistribution(
     } else if (e.bannerType === 'weapon') {
       weapSum += p;
       weapCount += 1;
+    } else {
+      stdSum += p;
+      stdCount += 1;
     }
   }
 
@@ -140,6 +172,9 @@ export function calculatePityDistribution(
       charCount > 0 ? Math.round((charSum / charCount) * 10) / 10 : null,
     weaponAvgPity:
       weapCount > 0 ? Math.round((weapSum / weapCount) * 10) / 10 : null,
+    standardAvgPity:
+      stdCount > 0 ? Math.round((stdSum / stdCount) * 10) / 10 : null,
   };
 }
+
 

@@ -272,4 +272,76 @@ test('pullExcelImport.ts: parses Paimon.moe .xlsx workbook across Character, Wea
   assert.equal(byName.get('Skyward Pride')?.result, 'standard');
 });
 
+test('pullStats.ts & pullIcons.ts: calculates separate banner breakdown and resolves Genshin/custom icons', async () => {
+  const { calculateBannerBreakdown } = await import('../src/lib/pullStats');
+  const { resolvePullItemIconUrls, normalizePullItemKey } = await import(
+    '../src/lib/pullIcons'
+  );
+
+  const entries: PullHistoryEntry[] = [
+    {
+      id: 'c1',
+      gameId: 'genshin',
+      bannerType: 'character',
+      itemName: 'Kamisato Ayaka',
+      pity: 74,
+      result: 'won',
+      pulledAt: 1,
+      notes: '',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'w1',
+      gameId: 'genshin',
+      bannerType: 'weapon',
+      itemName: 'Staff of Homa',
+      pity: 64,
+      result: 'won',
+      pulledAt: 2,
+      notes: '',
+      createdAt: 2,
+      updatedAt: 2,
+    },
+    {
+      id: 's1',
+      gameId: 'genshin',
+      bannerType: 'standard',
+      itemName: 'Skyward Pride',
+      pity: 12,
+      result: 'standard',
+      pulledAt: 3,
+      notes: '',
+      createdAt: 3,
+      updatedAt: 3,
+    },
+  ];
+
+  const breakdown = calculateBannerBreakdown(entries);
+  assert.equal(breakdown.character.totalFiveStars, 1);
+  assert.equal(breakdown.character.averagePity, 74);
+  assert.equal(breakdown.weapon.totalFiveStars, 1);
+  assert.equal(breakdown.weapon.averagePity, 64);
+  assert.equal(breakdown.standard.totalFiveStars, 1);
+  assert.equal(breakdown.standard.averagePity, 12);
+
+  const charUrls = resolvePullItemIconUrls('genshin', 'character', 'Kamisato Ayaka');
+  assert.equal(
+    charUrls[0],
+    'https://paimon.moe/images/characters/kamisato_ayaka.png'
+  );
+
+  const weapUrls = resolvePullItemIconUrls('genshin', 'weapon', 'Staff of Homa');
+  assert.equal(
+    weapUrls[0],
+    'https://paimon.moe/images/weapons/staff_of_homa.png'
+  );
+
+  const customUrls = resolvePullItemIconUrls('hsr', 'character', 'Acheron', {
+    hsr: { [normalizePullItemKey('Acheron')]: 'https://example.com/acheron.png' },
+  });
+  assert.equal(customUrls[0], 'https://example.com/acheron.png');
+});
+
+
 
