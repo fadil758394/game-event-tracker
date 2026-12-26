@@ -109,7 +109,7 @@ export function PatchCyclePanel({
       ? fromWibDateTimeInput(trimmedPhase2Start)
       : null;
 
-    void onSaveOverride(editingGameId, {
+    Promise.resolve(onSaveOverride(editingGameId, {
       anchorVersion: versionInput.trim().slice(0, 16),
       anchorReleaseMs: parsedMs,
       cycleDays: Math.round(parsedDays),
@@ -130,6 +130,10 @@ export function PatchCyclePanel({
         parsedPhase2StartMs > parsedMs
           ? parsedPhase2StartMs
           : null,
+    })).catch(() => {
+      window.alert(
+        'Tersimpan lokal, tetapi gagal sinkron ke Firestore. Pastikan firestore.rules terbaru sudah dideploy.'
+      );
     });
     setEditingGameId(null);
   };

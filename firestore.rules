@@ -689,6 +689,9 @@ service cloud.firestore {
         'anchorReleaseAt',
         'cycleDays',
         'livestreamAt',
+        'nextVersion',
+        'nextReleaseAt',
+        'phase2StartAt',
         'updatedAt'
       ];
 
@@ -705,6 +708,13 @@ service cloud.firestore {
         data.cycleDays >= 14 &&
         data.cycleDays <= 120 &&
         (!('livestreamAt' in data) || isValidNullableTimestamp(data.livestreamAt)) &&
+        (!('nextVersion' in data) ||
+          data.nextVersion == null ||
+          (data.nextVersion is string &&
+            data.nextVersion.size() > 0 &&
+            data.nextVersion.size() <= 16)) &&
+        (!('nextReleaseAt' in data) || isValidNullableTimestamp(data.nextReleaseAt)) &&
+        (!('phase2StartAt' in data) || isValidNullableTimestamp(data.phase2StartAt)) &&
         data.updatedAt is timestamp;
     }
 

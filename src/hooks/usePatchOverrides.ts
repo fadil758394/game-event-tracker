@@ -189,7 +189,15 @@ export function usePatchOverrides(canSyncCloud: boolean): UsePatchOverridesResul
           : {}),
       };
 
+      // Simpan lokal lebih dulu agar perubahan langsung terlihat walau cloud gagal
+      setLocalOverrides((prev) => {
+        const next: PatchOverridesMap = { ...prev, [gameId]: cleaned };
+        writeLocalOverrides(next);
+        return next;
+      });
+
       if (canSyncCloud && isFirebaseConfigured && db) {
+        setCloudOverrides((prev) => ({ ...prev, [gameId]: cleaned }));
         const ref = doc(db, 'patch_overrides', gameId);
         await setDoc(ref, {
           gameId,
@@ -212,12 +220,6 @@ export function usePatchOverrides(canSyncCloud: boolean): UsePatchOverridesResul
           updatedAt: Timestamp.now(),
         });
       }
-
-      setLocalOverrides((prev) => {
-        const next: PatchOverridesMap = { ...prev, [gameId]: cleaned };
-        writeLocalOverrides(next);
-        return next;
-      });
     },
     [canSyncCloud]
   );
