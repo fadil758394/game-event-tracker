@@ -29,6 +29,12 @@ interface OfficialXFeedProps {
   onQuickPin?: (values: PinnedXPostFormValues) => Promise<void>;
 }
 
+interface GameFeedState {
+  items: XPostItem[];
+  fetchedAt: number | null;
+  error: string | null;
+}
+
 function formatPublishedLabel(publishedAt: string | null): string | null {
   if (!publishedAt) return null;
   const parsed = Date.parse(publishedAt);
@@ -43,24 +49,33 @@ export function OfficialXFeed({
   searchQuery,
   onQuickPin,
 }: OfficialXFeedProps) {
-  const [items, setItems] = useState<XPostItem[]>([]);
-  const [configured, setConfigured] = useState<boolean>(true);
-  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
-  const [sourceErrors, setSourceErrors] = useState<
-    Partial<Record<GameId, string>>
-  >({});
-  const [loading, setLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [fetchError, setFetchError] = useState<string | null>(null);
-  const [activeGameFilter, setActiveGameFilter] = useState<GameId | 'all'>(
-    'all'
+  const visibleGames = useMemo(
+    () => GAME_ORDER.filter((id) => selectedGames.includes(id)),
+    [selectedGames]
   );
+
+  const [activeGame, setActiveGame] = useState<GameId>(
+    visibleGames[0] ?? 'genshin'
+  );
+  const [configured, setConfigured] = useState<boolean>(true);
+  const [byGame, setByGame] = useState<Partial<Record<GameId, GameFeedState>>>(
+    {}
+  );
+  const [loadingGame, setLoadingGame] = useState<GameId | null>(null);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [officialOnly, setOfficialOnly] = useState<boolean>(false);
   const [pinningId, setPinningId] = useState<string | null>(null);
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
 
-  const loadFeed = useCallback(async (force: boolean) => {
-    const url = force ? '/api/x-feed?force=1' : '/api/x-feed';
+  // Pastikan activeGame selalu termasuk game yang sedang dipilih di filter global
+  const resolvedGame: GameId = visibleGames.includes(activeGame)
+    ? activeGame
+    : visibleGames[0] ?? 'genshin';
+
+  const loadGameFeed = useCallback(async (gameId: GameId, force: boolean) => {
+    const url = force
+      ? `/api/x-feed?game=${gameId}&force=1`
+      : `/api/x-feed?game=${gameId}`;
     const res = await fetch(url, {
       cache: force ? 'no-store' : 'default',
     });
@@ -68,45 +83,74 @@ export function OfficialXFeed({
     return (await res.json()) as XFeedResponse;
   }, []);
 
+  const currentState = byGame[resolvedGame];
+  const hasLoadedCurrent = currentState !== undefined;
+
   useEffect(() => {
+    if (hasLoadedCurrent) return;
     let cancelled = false;
-    loadFeed(false)
-      .then((data) => {
+
+    const run = async () => {
+      setLoadingGame(resolvedGame);
+      try {
+        const data = await loadGameFeed(resolvedGame, false);
         if (cancelled) return;
         setConfigured(Boolean(data.configured));
-        setItems(Array.isArray(data.items) ? data.items : []);
-        setFetchedAt(data.fetchedAt ?? null);
-        setSourceErrors(data.sourceErrors ?? {});
-        setFetchError(null);
-      })
-      .catch(() => {
+        setByGame((prev) => ({
+          ...prev,
+          [resolvedGame]: {
+            items: Array.isArray(data.items) ? data.items : [],
+            fetchedAt: data.fetchedAt ?? null,
+            error: data.sourceErrors?.[resolvedGame] ?? null,
+          },
+        }));
+      } catch {
         if (cancelled) return;
-        setFetchError('Gagal memuat feed X via Monid. Coba klik Muat Ulang.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+        setByGame((prev) => ({
+          ...prev,
+          [resolvedGame]: {
+            items: [],
+            fetchedAt: Date.now(),
+            error: `Gagal memuat feed X untuk ${GAMES[resolvedGame].shortName}. Coba klik Muat Ulang.`,
+          },
+        }));
+      } finally {
+        if (!cancelled) setLoadingGame(null);
+      }
+    };
 
+    void run();
     return () => {
       cancelled = true;
     };
-  }, [loadFeed]);
+  }, [hasLoadedCurrent, loadGameFeed, resolvedGame]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
-    setFetchError(null);
     try {
-      const data = await loadFeed(true);
+      const data = await loadGameFeed(resolvedGame, true);
       setConfigured(Boolean(data.configured));
-      setItems(Array.isArray(data.items) ? data.items : []);
-      setFetchedAt(data.fetchedAt ?? null);
-      setSourceErrors(data.sourceErrors ?? {});
+      setByGame((prev) => ({
+        ...prev,
+        [resolvedGame]: {
+          items: Array.isArray(data.items) ? data.items : [],
+          fetchedAt: data.fetchedAt ?? null,
+          error: data.sourceErrors?.[resolvedGame] ?? null,
+        },
+      }));
     } catch {
-      setFetchError('Gagal memperbarui feed X. Coba beberapa saat lagi.');
+      setByGame((prev) => ({
+        ...prev,
+        [resolvedGame]: {
+          items: prev[resolvedGame]?.items ?? [],
+          fetchedAt: prev[resolvedGame]?.fetchedAt ?? null,
+          error: `Gagal memperbarui feed X untuk ${GAMES[resolvedGame].shortName}. Coba beberapa saat lagi.`,
+        },
+      }));
     } finally {
       setRefreshing(false);
     }
-  }, [loadFeed]);
+  }, [loadGameFeed, resolvedGame]);
 
   const handleQuickPin = useCallback(
     async (post: XPostItem) => {
@@ -131,27 +175,20 @@ export function OfficialXFeed({
     [onQuickPin, pinningId]
   );
 
-  const visibleGames = useMemo(
-    () => GAME_ORDER.filter((id) => selectedGames.includes(id)),
-    [selectedGames]
-  );
+  const items = useMemo(() => currentState?.items ?? [], [currentState]);
+  const fetchedAt = currentState?.fetchedAt ?? null;
+  const activeError = currentState?.error ?? null;
+  const isLoading = loadingGame === resolvedGame && !hasLoadedCurrent;
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
   const officialCount = useMemo(
-    () =>
-      items.filter(
-        (p) => selectedGames.includes(p.gameId) && p.isOfficialAccount
-      ).length,
-    [items, selectedGames]
+    () => items.filter((p) => p.isOfficialAccount).length,
+    [items]
   );
 
   const filteredItems = useMemo(() => {
     return items.filter((post) => {
-      if (!selectedGames.includes(post.gameId)) return false;
-      if (activeGameFilter !== 'all' && post.gameId !== activeGameFilter) {
-        return false;
-      }
       if (officialOnly && !post.isOfficialAccount) {
         return false;
       }
@@ -161,45 +198,35 @@ export function OfficialXFeed({
       }
       return true;
     });
-  }, [activeGameFilter, items, normalizedSearch, officialOnly, selectedGames]);
-
-  const errorEntries = Object.entries(sourceErrors) as Array<[GameId, string]>;
+  }, [items, normalizedSearch, officialOnly]);
 
   return (
     <div className="space-y-3">
-      {/* Top Filter & Refresh Bar */}
+      {/* Top Game Switcher & Refresh Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveGameFilter('all')}
-            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-              activeGameFilter === 'all'
-                ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
-                : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Semua ({items.length})
-          </button>
           {visibleGames.map((gid) => {
             const cfg = GAMES[gid];
-            const count = items.filter((p) => p.gameId === gid).length;
+            const loaded = byGame[gid];
+            const isActive = resolvedGame === gid;
             return (
               <button
                 key={gid}
                 type="button"
-                onClick={() => setActiveGameFilter(gid)}
+                onClick={() => setActiveGame(gid)}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                  activeGameFilter === gid
+                  isActive
                     ? cfg.pillActiveClass
                     : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${cfg.dotClass}`} />
                 {cfg.shortName}
-                <span className="font-mono text-[10px] opacity-75">
-                  {count}
-                </span>
+                {loaded && (
+                  <span className="font-mono text-[10px] opacity-75">
+                    {loaded.items.length}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -230,11 +257,11 @@ export function OfficialXFeed({
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={refreshing}
+            disabled={refreshing || isLoading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-slate-700 hover:text-slate-100 disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`}
+              className={`h-3 w-3 ${refreshing || isLoading ? 'animate-spin' : ''}`}
             />
             Muat Ulang
           </button>
@@ -242,18 +269,18 @@ export function OfficialXFeed({
       </div>
 
       {/* Info catatan kecil tentang sifat /free/x/search */}
-      {configured && !loading && items.length > 0 && (
+      {configured && !isLoading && items.length > 0 && (
         <p className="text-[11px] text-slate-500">
-          Menggunakan pencarian publik gratis Monid (
-          <code className="font-mono text-slate-400">/free/x/search</code>
-          ). Hasil dapat mencakup post akun resmi maupun mention terkait — pakai
-          tombol <span className="text-slate-300">Akun Resmi</span> untuk
-          menyaring.
+          Dimuat per game via{' '}
+          <code className="font-mono text-slate-400">/free/x/search</code>{' '}
+          (maks. 10 post/game, cache 30 menit). Pakai tombol{' '}
+          <span className="text-slate-300">Akun Resmi</span> untuk menyaring
+          post dari akun resmi saja.
         </p>
       )}
 
       {/* Unconfigured Setup Notice */}
-      {!loading && !configured && (
+      {!isLoading && !configured && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-100">
           <div className="flex items-start gap-2.5">
             <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
@@ -291,36 +318,38 @@ export function OfficialXFeed({
         </div>
       )}
 
-      {fetchError && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+      {activeError && configured && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{fetchError}</span>
-        </div>
-      )}
-
-      {errorEntries.length > 0 && configured && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-          Sebagian pencarian X gagal dimuat:{' '}
-          {errorEntries
-            .map(([gid, msg]) => `${GAMES[gid].shortName} (${msg})`)
-            .join(' • ')}
+          <span>
+            {GAMES[resolvedGame].shortName}: {activeError}
+          </span>
         </div>
       )}
 
       {/* Loading Skeleton */}
-      {loading ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-36 animate-pulse rounded-xl border border-slate-800/80 bg-slate-900/60"
-            />
-          ))}
+      {isLoading ? (
+        <div className="space-y-2.5">
+          <p className="text-xs text-slate-400">
+            Menarik post X untuk{' '}
+            <strong className="text-slate-200">
+              {GAMES[resolvedGame].name}
+            </strong>{' '}
+            via Monid (biasanya butuh 5–20 detik)...
+          </p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-36 animate-pulse rounded-xl border border-slate-800/80 bg-slate-900/60"
+              />
+            ))}
+          </div>
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-4 py-8 text-center text-xs text-slate-400">
           {officialOnly
-            ? 'Belum ada post dari akun resmi yang cocok di hasil pencarian saat ini. Matikan filter "Akun Resmi" atau buka profil X langsung di bawah.'
+            ? 'Belum ada post dari akun resmi yang cocok di 10 hasil teratas saat ini. Matikan filter "Akun Resmi" atau buka profil X langsung di bawah.'
             : 'Tidak ada post X yang cocok dengan filter saat ini.'}
         </div>
       ) : (

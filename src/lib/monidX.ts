@@ -37,6 +37,9 @@ export const OFFICIAL_X_HANDLES: Record<GameId, string[]> = {
 };
 
 const MONID_RUN_URL = 'https://api.monid.ai/v1/run';
+const MONID_RUNS_BASE_URL = 'https://api.monid.ai/v1/runs';
+const MONID_REQUEST_TIMEOUT_MS = 45_000;
+const MONID_POLL_INTERVAL_MS = 2_500;
 
 function toNumberOrNull(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -230,12 +233,55 @@ export function normalizeMonidXPosts(
   return out;
 }
 
+interface MonidRunPayload {
+  runId?: string;
+  status?: string;
+  output?: unknown;
+  data?: unknown;
+  message?: string;
+  error?: string;
+  providerResponse?: {
+    httpStatus?: number;
+    error?: { message?: string; status?: number };
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractMonidRunOutput(json: MonidRunPayload): unknown {
+  if (json.status === 'FAILED') {
+    throw new Error(json.message || json.error || 'Monid run gagal di sisi server.');
+  }
+
+  const providerStatus = json.providerResponse?.httpStatus;
+  if (providerStatus === 404) {
+    return [];
+  }
+  if (providerStatus === 429) {
+    throw new Error('Batas kuota gratis Monid (50/jam) tercapai. Coba lagi beberapa menit lagi.');
+  }
+  if (typeof providerStatus === 'number' && providerStatus >= 400) {
+    throw new Error(
+      json.providerResponse?.error?.message ||
+        json.message ||
+        `Provider X mengembalikan HTTP ${providerStatus}`
+    );
+  }
+
+  return json.output ?? json.data ?? [];
+}
+
 async function callMonidFreeXSearch(
   query: string,
   limit: number,
   apiKey: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = MONID_REQUEST_TIMEOUT_MS
 ): Promise<unknown> {
+  const deadline = Date.now() + timeoutMs;
+
   const res = await fetchImpl(MONID_RUN_URL, {
     method: 'POST',
     headers: {
@@ -255,7 +301,7 @@ async function callMonidFreeXSearch(
         },
       },
     }),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (res.status === 429) {
@@ -270,24 +316,47 @@ async function callMonidFreeXSearch(
     return [];
   }
 
-  const json = (await res.json()) as {
-    output?: unknown;
-    data?: unknown;
-    message?: string;
-    error?: string;
-  };
+  let json = (await res.json()) as MonidRunPayload;
 
   if (!res.ok) {
     throw new Error(json.message || json.error || `Monid HTTP ${res.status}`);
   }
 
-  return json.output ?? json.data ?? [];
+  // Tangani async run (202 Accepted / status RUNNING) lewat polling GET /v1/runs/:runId
+  if ((res.status === 202 || json.status === 'RUNNING') && json.runId) {
+    const runId = json.runId;
+    while (Date.now() < deadline) {
+      await sleep(Math.min(MONID_POLL_INTERVAL_MS, Math.max(250, deadline - Date.now())));
+      const remaining = Math.max(2_000, deadline - Date.now());
+      const pollRes = await fetchImpl(`${MONID_RUNS_BASE_URL}/${encodeURIComponent(runId)}`, {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(remaining),
+      });
+      if (!pollRes.ok) {
+        throw new Error(`Gagal memeriksa status Monid run (HTTP ${pollRes.status})`);
+      }
+      json = (await pollRes.json()) as MonidRunPayload;
+      if (json.status === 'COMPLETED' || json.status === 'FAILED') {
+        break;
+      }
+    }
+
+    if (json.status === 'RUNNING') {
+      throw new Error('Pencarian X di Monid masih berjalan melewati batas waktu tunggu.');
+    }
+  }
+
+  return extractMonidRunOutput(json);
 }
 
 export async function fetchOfficialXFeed(options?: {
   apiKey?: string;
   games?: GameId[];
   perGameLimit?: number;
+  timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }): Promise<XFeedResponse> {
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
@@ -304,22 +373,29 @@ export async function fetchOfficialXFeed(options?: {
   }
 
   const targetGames = options?.games?.length ? options.games : GAME_ORDER;
-  // Tarik hingga 20 hasil per game agar peluang menangkap post akun resmi lebih tinggi
+  // Batas maksimum /free/x/search pada Monid adalah limit <= 10
   const requestLimit = Math.max(1, Math.min(10, options?.perGameLimit ?? 10));
+  const timeoutMs = options?.timeoutMs ?? MONID_REQUEST_TIMEOUT_MS;
   const fetchImpl = options?.fetchImpl ?? fetch;
-
-  const settled = await Promise.allSettled(
-    targetGames.map(async (gameId) => {
-      const query = buildXSearchQuery(gameId);
-      const raw = await callMonidFreeXSearch(query, requestLimit, apiKey, fetchImpl);
-      const posts = normalizeMonidXPosts(raw, gameId);
-      return { gameId, posts };
-    })
-  );
 
   const items: XPostItem[] = [];
   const seenGlobal = new Set<string>();
   const sourceErrors: Partial<Record<GameId, string>> = {};
+
+  const settled = await Promise.allSettled(
+    targetGames.map(async (gameId) => {
+      const query = buildXSearchQuery(gameId);
+      const raw = await callMonidFreeXSearch(
+        query,
+        requestLimit,
+        apiKey,
+        fetchImpl,
+        timeoutMs
+      );
+      const posts = normalizeMonidXPosts(raw, gameId);
+      return { gameId, posts };
+    })
+  );
 
   settled.forEach((res, idx) => {
     const gameId = targetGames[idx];
