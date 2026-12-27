@@ -822,9 +822,10 @@ service cloud.firestore {
     }
 
     // Background-synced social feeds (YouTube & X via GitHub Actions + Monid):
-    // owner read-only; written exclusively by Firebase Admin SDK.
+    // public read-only (public game posts/videos, zero PII) to avoid auth race
+    // fallback to live Monid API; written exclusively by Firebase Admin SDK.
     match /social_feeds/{feedId} {
-      allow read: if isOwner();
+      allow read: if true;
       allow write: if false;
     }
 
