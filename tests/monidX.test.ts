@@ -86,7 +86,7 @@ test('monidX: always sends maxCost: 0 to /free/x/search with plain keyword query
   const feed = await fetchOfficialXFeed({
     apiKey: 'monid_test_key',
     games: ['genshin'],
-    perGameLimit: 10,
+    perGameLimit: 20,
     fetchImpl: mockFetch,
   });
 
@@ -96,6 +96,7 @@ test('monidX: always sends maxCost: 0 to /free/x/search with plain keyword query
   assert.equal(sentPayloads[0].provider, 'sft');
   assert.equal(sentPayloads[0].endpoint, '/free/x/search');
   assert.equal(sentPayloads[0].maxCost, 0);
+  assert.equal(((sentPayloads[0].input as { body: { limit: number } }).body).limit, 10);
 
   const query = buildXSearchQuery('genshin');
   assert.equal(query, 'Genshin_7');

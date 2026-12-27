@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const fresh = await fetchOfficialXFeed({ perGameLimit: 15 });
+  const fresh = await fetchOfficialXFeed({ perGameLimit: 10 });
 
   if (fresh.configured && fresh.items.length > 0) {
     cachedFeed = fresh;

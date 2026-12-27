@@ -305,7 +305,7 @@ export async function fetchOfficialXFeed(options?: {
 
   const targetGames = options?.games?.length ? options.games : GAME_ORDER;
   // Tarik hingga 20 hasil per game agar peluang menangkap post akun resmi lebih tinggi
-  const requestLimit = Math.max(5, Math.min(20, options?.perGameLimit ?? 15));
+  const requestLimit = Math.max(1, Math.min(10, options?.perGameLimit ?? 10));
   const fetchImpl = options?.fetchImpl ?? fetch;
 
   const settled = await Promise.allSettled(
