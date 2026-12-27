@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import {
+  AtSign,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   Tv,
 } from 'lucide-react';
 import { OfficialNewsFeed } from '@/components/OfficialNewsFeed';
+import { OfficialXFeed } from '@/components/OfficialXFeed';
 import { OfficialYoutubeFeed } from '@/components/OfficialYoutubeFeed';
 import { PinXPostModal } from '@/components/PinXPostModal';
 import { XTweetEmbedCard } from '@/components/XTweetEmbedCard';
@@ -26,7 +28,7 @@ interface XFeedPanelProps {
   onDeletePost: (postId: string) => Promise<void>;
 }
 
-type ActiveSubTab = 'news' | 'youtube' | 'pinned';
+type ActiveSubTab = 'news' | 'youtube' | 'x_feed' | 'pinned';
 
 export function XFeedPanel({
   selectedGames,
@@ -82,11 +84,11 @@ export function XFeedPanel({
               id="x-feed-heading"
               className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
             >
-              Berita Resmi &amp; Pin Post X
+              Berita Resmi, YouTube &amp; Post X
             </h2>
             <p className="text-xs text-slate-400">
-              Feed pengumuman resmi 4 game (HoYoLAB, Gryphline, Elementa) +
-              simpan post X penting
+              Feed pengumuman resmi 4 game (HoYoLAB, Gryphline, Elementa), video
+              YouTube, pencarian post X gratis Monid, &amp; pin post penting
             </p>
           </div>
         </button>
@@ -165,7 +167,7 @@ export function XFeedPanel({
 
           {/* Sub-tab switcher */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950/80 p-1">
+            <div className="inline-flex flex-wrap rounded-xl border border-slate-800 bg-slate-950/80 p-1">
               <button
                 id="tab-official-news"
                 type="button"
@@ -191,6 +193,19 @@ export function XFeedPanel({
               >
                 <Tv className="h-3.5 w-3.5 text-rose-400" />
                 Video YouTube
+              </button>
+              <button
+                id="tab-official-x"
+                type="button"
+                onClick={() => setSubTab('x_feed')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  subTab === 'x_feed'
+                    ? 'bg-slate-800 text-sky-200 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <AtSign className="h-3.5 w-3.5 text-sky-400" />
+                Post X
               </button>
               <button
                 id="tab-x-pinned"
@@ -220,6 +235,12 @@ export function XFeedPanel({
             <OfficialYoutubeFeed
               selectedGames={selectedGames}
               searchQuery={searchQuery}
+            />
+          ) : subTab === 'x_feed' ? (
+            <OfficialXFeed
+              selectedGames={selectedGames}
+              searchQuery={searchQuery}
+              onQuickPin={onAddPost}
             />
           ) : filteredPosts.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-5 py-10 text-center">

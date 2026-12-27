@@ -1,0 +1,361 @@
+import { GAMES, GAME_ORDER } from '@/lib/games';
+import { GameId } from '@/types/event';
+
+export interface XPostItem {
+  id: string;
+  gameId: GameId;
+  text: string;
+  url: string;
+  authorHandle: string;
+  authorName: string | null;
+  isOfficialAccount: boolean;
+  publishedAt: string | null;
+  thumbnailUrl: string | null;
+  likes: number | null;
+  reposts: number | null;
+  comments: number | null;
+  views: number | null;
+}
+
+export interface XFeedResponse {
+  configured: boolean;
+  cached: boolean;
+  fetchedAt: number;
+  items: XPostItem[];
+  sourceErrors: Partial<Record<GameId, string>>;
+}
+
+/**
+ * Daftar handle X resmi (utama + regional resmi) per game untuk menandai
+ * hasil /free/x/search yang benar-benar berasal dari akun resmi game.
+ */
+export const OFFICIAL_X_HANDLES: Record<GameId, string[]> = {
+  genshin: ['genshin_7', 'genshinimpact'],
+  hsr: ['houkaistarrail', 'honkaistarrail'],
+  endfield: ['akendfieldid', 'akendfield', 'akendfieldjp'],
+  silver_palace: ['silverpalaceidn', 'silverpalace_en', 'silverpalace_ja', 'silverpalace_jp'],
+};
+
+const MONID_RUN_URL = 'https://api.monid.ai/v1/run';
+
+function toNumberOrNull(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const cleaned = value.replace(/[,\s]/g, '');
+    const parsed = Number(cleaned);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function normalizeHandle(raw: string): string {
+  return raw.trim().replace(/^@+/, '');
+}
+
+function extractHandleAndIdFromUrl(url: string): {
+  handle: string | null;
+  tweetId: string | null;
+} {
+  try {
+    const parsed = new URL(url);
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    const statusIdx = parts.findIndex(
+      (seg) => seg.toLowerCase() === 'status' || seg.toLowerCase() === 'statuses'
+    );
+    const tweetId =
+      statusIdx !== -1 && parts[statusIdx + 1] && /^[0-9]{1,25}$/.test(parts[statusIdx + 1])
+        ? parts[statusIdx + 1]
+        : null;
+    const rawHandle = statusIdx >= 1 ? parts[statusIdx - 1] : null;
+    const handle =
+      rawHandle &&
+      rawHandle.toLowerCase() !== 'i' &&
+      rawHandle.toLowerCase() !== 'web' &&
+      /^[A-Za-z0-9_]{1,50}$/.test(rawHandle)
+        ? rawHandle
+        : null;
+    return { handle, tweetId };
+  } catch {
+    return { handle: null, tweetId: null };
+  }
+}
+
+export function isOfficialGameHandle(gameId: GameId, authorHandle: string): boolean {
+  const normalized = normalizeHandle(authorHandle).toLowerCase();
+  if (!normalized) return false;
+  const primary = GAMES[gameId]?.xHandle.toLowerCase();
+  if (primary && normalized === primary) return true;
+  return OFFICIAL_X_HANDLES[gameId]?.includes(normalized) ?? false;
+}
+
+export function formatCompactCount(value: number | null): string | null {
+  if (value === null || !Number.isFinite(value) || value < 0) return null;
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  return `${Math.round(value)}`;
+}
+
+export function buildXSearchQuery(gameId: GameId): string {
+  // /free/x/search pada Monid tidak mendukung operator seperti from:handle,
+  // jadi gunakan handle resmi sebagai plain keyword agar hasil relevan.
+  return GAMES[gameId].xHandle;
+}
+
+export function normalizeMonidXPosts(
+  rawOutput: unknown,
+  gameId: GameId
+): XPostItem[] {
+  let list: unknown[] = [];
+
+  if (Array.isArray(rawOutput)) {
+    list = rawOutput;
+  } else if (rawOutput && typeof rawOutput === 'object') {
+    const obj = rawOutput as Record<string, unknown>;
+    const candidate =
+      obj.posts ?? obj.tweets ?? obj.items ?? obj.results ?? obj.data;
+    if (Array.isArray(candidate)) {
+      list = candidate;
+    }
+  }
+
+  const out: XPostItem[] = [];
+  const seen = new Set<string>();
+
+  for (const row of list) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+
+    const rawUrl =
+      (typeof r.url === 'string' && r.url.trim()) ||
+      (typeof r.link === 'string' && r.link.trim()) ||
+      (typeof r.postUrl === 'string' && r.postUrl.trim()) ||
+      (typeof r.tweetUrl === 'string' && r.tweetUrl.trim()) ||
+      '';
+
+    const fromUrl = rawUrl
+      ? extractHandleAndIdFromUrl(rawUrl)
+      : { handle: null, tweetId: null };
+
+    const authorObj =
+      r.author && typeof r.author === 'object'
+        ? (r.author as Record<string, unknown>)
+        : r.user && typeof r.user === 'object'
+          ? (r.user as Record<string, unknown>)
+          : null;
+
+    const rawHandle =
+      (typeof authorObj?.username === 'string' && authorObj.username) ||
+      (typeof authorObj?.handle === 'string' && authorObj.handle) ||
+      (typeof authorObj?.screen_name === 'string' && authorObj.screen_name) ||
+      (typeof r.authorHandle === 'string' && r.authorHandle) ||
+      (typeof r.username === 'string' && r.username) ||
+      (typeof r.handle === 'string' && r.handle) ||
+      fromUrl.handle ||
+      '';
+
+    const authorHandle = normalizeHandle(rawHandle);
+    const authorName =
+      (typeof authorObj?.name === 'string' && authorObj.name.trim()) ||
+      (typeof r.authorName === 'string' && r.authorName.trim()) ||
+      null;
+
+    const rawId =
+      (typeof r.id === 'string' && r.id.trim()) ||
+      (typeof r.id === 'number' && String(r.id)) ||
+      (typeof r.tweetId === 'string' && r.tweetId.trim()) ||
+      (typeof r.postId === 'string' && r.postId.trim()) ||
+      fromUrl.tweetId ||
+      rawUrl;
+
+    if (!rawId || seen.has(rawId)) continue;
+    seen.add(rawId);
+
+    const text =
+      (typeof r.text === 'string' && r.text.trim()) ||
+      (typeof r.content === 'string' && r.content.trim()) ||
+      (typeof r.full_text === 'string' && r.full_text.trim()) ||
+      (typeof r.body === 'string' && r.body.trim()) ||
+      (typeof r.title === 'string' && r.title.trim()) ||
+      '';
+
+    if (!text && !rawUrl) continue;
+
+    const url =
+      rawUrl ||
+      (authorHandle && /^[0-9]{1,25}$/.test(rawId)
+        ? `https://x.com/${authorHandle}/status/${rawId}`
+        : `https://x.com/i/status/${encodeURIComponent(rawId)}`);
+
+    const publishedAt =
+      (typeof r.postedAt === 'string' && r.postedAt.trim()) ||
+      (typeof r.createdAt === 'string' && r.createdAt.trim()) ||
+      (typeof r.created_at === 'string' && r.created_at.trim()) ||
+      (typeof r.publishedAt === 'string' && r.publishedAt.trim()) ||
+      (typeof r.date === 'string' && r.date.trim()) ||
+      null;
+
+    const thumbnailUrl =
+      (typeof r.thumbnailUrl === 'string' && r.thumbnailUrl.trim()) ||
+      (typeof r.thumbnail === 'string' && r.thumbnail.trim()) ||
+      (typeof r.mediaUrl === 'string' && r.mediaUrl.trim()) ||
+      (typeof r.image === 'string' && r.image.trim()) ||
+      null;
+
+    const likes = toNumberOrNull(r.likes ?? r.likeCount ?? r.like_count ?? r.favorite_count);
+    const reposts = toNumberOrNull(
+      r.reposts ?? r.retweets ?? r.repostCount ?? r.retweetCount ?? r.retweet_count
+    );
+    const comments = toNumberOrNull(
+      r.comments ?? r.replies ?? r.commentCount ?? r.replyCount ?? r.reply_count
+    );
+    const views = toNumberOrNull(r.views ?? r.viewCount ?? r.view_count);
+
+    out.push({
+      id: rawId,
+      gameId,
+      text: text || '(Tanpa teks)',
+      url,
+      authorHandle: authorHandle || GAMES[gameId].xHandle,
+      authorName,
+      isOfficialAccount: isOfficialGameHandle(gameId, authorHandle),
+      publishedAt,
+      thumbnailUrl,
+      likes,
+      reposts,
+      comments,
+      views,
+    });
+  }
+
+  return out;
+}
+
+async function callMonidFreeXSearch(
+  query: string,
+  limit: number,
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<unknown> {
+  const res = await fetchImpl(MONID_RUN_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    // maxCost: 0 mengunci agar Monid hanya menjalankan endpoint gratis ($0)
+    body: JSON.stringify({
+      provider: 'sft',
+      endpoint: '/free/x/search',
+      maxCost: 0,
+      input: {
+        body: {
+          query,
+          limit,
+        },
+      },
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  if (res.status === 429) {
+    throw new Error('Batas kuota gratis Monid (50/jam) tercapai. Coba lagi beberapa menit lagi.');
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('MONID_API_KEY tidak valid atau kedaluwarsa.');
+  }
+
+  if (res.status === 404) {
+    return [];
+  }
+
+  const json = (await res.json()) as {
+    output?: unknown;
+    data?: unknown;
+    message?: string;
+    error?: string;
+  };
+
+  if (!res.ok) {
+    throw new Error(json.message || json.error || `Monid HTTP ${res.status}`);
+  }
+
+  return json.output ?? json.data ?? [];
+}
+
+export async function fetchOfficialXFeed(options?: {
+  apiKey?: string;
+  games?: GameId[];
+  perGameLimit?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<XFeedResponse> {
+  const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
+  const nowMs = Date.now();
+
+  if (!apiKey) {
+    return {
+      configured: false,
+      cached: false,
+      fetchedAt: nowMs,
+      items: [],
+      sourceErrors: {},
+    };
+  }
+
+  const targetGames = options?.games?.length ? options.games : GAME_ORDER;
+  // Tarik hingga 20 hasil per game agar peluang menangkap post akun resmi lebih tinggi
+  const requestLimit = Math.max(5, Math.min(20, options?.perGameLimit ?? 15));
+  const fetchImpl = options?.fetchImpl ?? fetch;
+
+  const settled = await Promise.allSettled(
+    targetGames.map(async (gameId) => {
+      const query = buildXSearchQuery(gameId);
+      const raw = await callMonidFreeXSearch(query, requestLimit, apiKey, fetchImpl);
+      const posts = normalizeMonidXPosts(raw, gameId);
+      return { gameId, posts };
+    })
+  );
+
+  const items: XPostItem[] = [];
+  const seenGlobal = new Set<string>();
+  const sourceErrors: Partial<Record<GameId, string>> = {};
+
+  settled.forEach((res, idx) => {
+    const gameId = targetGames[idx];
+    if (res.status === 'fulfilled') {
+      for (const post of res.value.posts) {
+        const dedupeKey = `${post.gameId}:${post.id}`;
+        if (seenGlobal.has(dedupeKey)) continue;
+        seenGlobal.add(dedupeKey);
+        items.push(post);
+      }
+    } else {
+      sourceErrors[gameId] =
+        res.reason instanceof Error
+          ? res.reason.message
+          : 'Gagal mengambil post X.';
+    }
+  });
+
+  // Prioritaskan post terbaru; jika timestamp sama/tidak valid, dahulukan akun resmi
+  items.sort((a, b) => {
+    const ta = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
+    const tb = b.publishedAt ? Date.parse(b.publishedAt) : NaN;
+    if (Number.isFinite(ta) && Number.isFinite(tb) && tb !== ta) return tb - ta;
+    if (a.isOfficialAccount !== b.isOfficialAccount) {
+      return a.isOfficialAccount ? -1 : 1;
+    }
+    if (Number.isFinite(tb)) return 1;
+    if (Number.isFinite(ta)) return -1;
+    return 0;
+  });
+
+  return {
+    configured: true,
+    cached: false,
+    fetchedAt: nowMs,
+    items,
+    sourceErrors,
+  };
+}
