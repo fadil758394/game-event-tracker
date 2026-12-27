@@ -1133,6 +1133,9 @@ export default function HomePage() {
               <PlannerSection
                 now={now}
                 selectedGames={selectedGames}
+                user={user}
+                canSyncCloud={canSyncCloud}
+                userCredentials={userSyncCredentials}
                 hiddenPanels={hiddenPanels}
                 events={events}
                 redeemCodes={redeemCodes}

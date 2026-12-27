@@ -11,7 +11,9 @@
     "scrape": "tsx scripts/scraper/index.ts",
     "scrape:dry": "tsx scripts/scraper/index.ts --dry-run",
     "notify": "tsx scripts/scraper/notifier.ts",
-    "notify:dry": "tsx scripts/scraper/notifier.ts --dry-run"
+    "notify:dry": "tsx scripts/scraper/notifier.ts --dry-run",
+    "checkin": "tsx scripts/hoyo-checkin.ts",
+    "checkin:dry": "tsx scripts/hoyo-checkin.ts --dry-run"
   },
   "dependencies": {
     "cheerio": "^1.2.0",

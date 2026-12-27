@@ -1,18 +1,28 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   ExternalLink,
+  CalendarCheck2,
   Gift,
+  Loader2,
   Plus,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
+import { isFirebaseConfigured } from '@/lib/firebase';
 import { GAME_ORDER, GAMES, buildRedeemUrl } from '@/lib/games';
+import type {
+  HoYoCheckInResult,
+  HoYoRedeemItemResult,
+} from '@/lib/sync/hoyoAutomation';
+import { UserSyncCredentials } from '@/lib/sync/userCredentials';
 import {
   formatWibDateTime,
   fromWibDateTimeInput,
@@ -25,6 +35,9 @@ interface RedeemCodesPanelProps {
   selectedGames: GameId[];
   now: number;
   error: string | null;
+  user?: User | null;
+  canSyncCloud?: boolean;
+  userCredentials?: UserSyncCredentials;
   onAddCode: (values: RedeemCodeFormValues) => Promise<void>;
   onToggleClaimed: (item: RedeemCode) => Promise<void>;
   onDeleteCode: (id: string) => Promise<void>;
@@ -35,11 +48,23 @@ export function RedeemCodesPanel({
   selectedGames,
   now,
   error,
+  user,
+  canSyncCloud,
+  userCredentials,
   onAddCode,
   onToggleClaimed,
   onDeleteCode,
 }: RedeemCodesPanelProps) {
   const [expanded, setExpanded] = useState(false);
+  const [redeemingIds, setRedeemingIds] = useState<string[]>([]);
+  const [autoRedeemFeedback, setAutoRedeemFeedback] = useState<
+    Record<string, HoYoRedeemItemResult>
+  >({});
+  const [autoActionError, setAutoActionError] = useState<string | null>(null);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [checkInResults, setCheckInResults] = useState<HoYoCheckInResult[] | null>(
+    null
+  );
   const [formOpen, setFormOpen] = useState(false);
   const [showClaimed, setShowClaimed] = useState(true);
   const [autoMarkClaimed, setAutoMarkClaimed] = useState(true);
@@ -68,6 +93,112 @@ export function RedeemCodesPanel({
   const quickClaimableCodes = unclaimedActive.filter((c) =>
     GAMES[c.gameId].redeemUrlBase.endsWith('=')
   );
+  const hoyoAutoClaimableCodes = unclaimedActive.filter(
+    (c) => c.gameId === 'genshin' || c.gameId === 'hsr'
+  );
+  const usingPersonalHoYoCookie = Boolean(userCredentials?.hoyolabCookie?.trim());
+  const canUseHoYoAuto =
+    usingPersonalHoYoCookie ||
+    (isFirebaseConfigured ? Boolean(canSyncCloud && user) : true);
+
+  const buildAuthHeaders = async (): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (!usingPersonalHoYoCookie && isFirebaseConfigured && user) {
+      const idToken = await user.getIdToken();
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+    return headers;
+  };
+
+  const handleAutoRedeem = async (targetItems: RedeemCode[]) => {
+    const batch = targetItems
+      .filter((c) => c.gameId === 'genshin' || c.gameId === 'hsr')
+      .slice(0, 5);
+    if (batch.length === 0 || redeemingIds.length > 0) return;
+
+    setAutoActionError(null);
+    setRedeemingIds(batch.map((b) => b.id));
+    try {
+      const headers = await buildAuthHeaders();
+      const res = await fetch('/api/hoyo-redeem', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          items: batch.map((b) => ({
+            id: b.id,
+            gameId: b.gameId,
+            code: b.code,
+          })),
+          userCredentials: usingPersonalHoYoCookie ? userCredentials : undefined,
+        }),
+        cache: 'no-store',
+      });
+      const json = (await res.json()) as {
+        results?: HoYoRedeemItemResult[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || `Gagal Auto-Redeem (HTTP ${res.status})`);
+      }
+
+      const list = Array.isArray(json.results) ? json.results : [];
+      setAutoRedeemFeedback((prev) => {
+        const next = { ...prev };
+        for (const r of list) {
+          if (r.id) next[r.id] = r;
+        }
+        return next;
+      });
+
+      for (const r of list) {
+        if (!r.markAsClaimed || !r.id) continue;
+        const matched = batch.find((b) => b.id === r.id);
+        if (matched && !matched.claimed) {
+          void onToggleClaimed(matched);
+        }
+      }
+    } catch (err) {
+      setAutoActionError(
+        err instanceof Error ? err.message : 'Gagal menjalankan Auto-Redeem.'
+      );
+    } finally {
+      setRedeemingIds([]);
+    }
+  };
+
+  const handleDailyCheckIn = async () => {
+    if (checkingIn) return;
+    setAutoActionError(null);
+    setCheckingIn(true);
+    try {
+      const headers = await buildAuthHeaders();
+      const res = await fetch('/api/hoyo-checkin', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          userCredentials: usingPersonalHoYoCookie ? userCredentials : undefined,
+        }),
+        cache: 'no-store',
+      });
+      const json = (await res.json()) as {
+        results?: HoYoCheckInResult[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || `Gagal Check-In HoYoLAB (HTTP ${res.status})`);
+      }
+      setCheckInResults(Array.isArray(json.results) ? json.results : []);
+    } catch (err) {
+      setAutoActionError(
+        err instanceof Error ? err.message : 'Gagal menjalankan Daily Check-In HoYoLAB.'
+      );
+    } finally {
+      setCheckingIn(false);
+    }
+  };
 
   const handleCopy = async (item: RedeemCode) => {
     try {
@@ -209,6 +340,42 @@ export function RedeemCodesPanel({
                 <span>Auto-tandai saat klaim</span>
               </label>
 
+              {canUseHoYoAuto && (
+                <button
+                  type="button"
+                  disabled={checkingIn}
+                  onClick={handleDailyCheckIn}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+                  title="Klaim Daily Check-In HoYoLAB (Genshin & HSR) sekarang"
+                >
+                  {checkingIn ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <CalendarCheck2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>Check-In HoYoLAB</span>
+                </button>
+              )}
+
+              {canUseHoYoAuto && hoyoAutoClaimableCodes.length > 0 && (
+                <button
+                  type="button"
+                  disabled={redeemingIds.length > 0}
+                  onClick={() => handleAutoRedeem(hoyoAutoClaimableCodes)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/25 disabled:opacity-50"
+                  title="Klaim otomatis hingga 5 kode Genshin/HSR langsung lewat API HoYoverse (jeda 5 detik/kode)"
+                >
+                  {redeemingIds.length > 0 ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Zap className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    Auto-Redeem ({Math.min(5, hoyoAutoClaimableCodes.length)})
+                  </span>
+                </button>
+              )}
+
               {quickClaimableCodes.length > 1 && (
                 <button
                   type="button"
@@ -218,7 +385,7 @@ export function RedeemCodesPanel({
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span>
-                    Klaim Semua ({Math.min(5, quickClaimableCodes.length)})
+                    Buka Tab ({Math.min(5, quickClaimableCodes.length)})
                   </span>
                 </button>
               )}
@@ -435,6 +602,17 @@ export function RedeemCodesPanel({
                     <p className="mt-0.5 text-xs text-slate-400">
                       {item.rewards}
                     </p>
+                    {autoRedeemFeedback[item.id] && (
+                      <p
+                        className={`mt-1.5 rounded-md border px-2 py-1 text-[11px] font-medium ${
+                          autoRedeemFeedback[item.id].markAsClaimed
+                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                            : 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                        }`}
+                      >
+                        {autoRedeemFeedback[item.id].message}
+                      </p>
+                    )}
                   </div>
 
                   <button
@@ -465,6 +643,25 @@ export function RedeemCodesPanel({
                       </>
                     )}
                   </button>
+
+                  {canUseHoYoAuto &&
+                    !item.claimed &&
+                    !isExpired &&
+                    (item.gameId === 'genshin' || item.gameId === 'hsr') && (
+                      <button
+                        type="button"
+                        disabled={redeemingIds.length > 0}
+                        onClick={() => handleAutoRedeem([item])}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2.5 py-1 text-[11px] font-semibold text-purple-200 transition hover:bg-purple-500/25 disabled:opacity-50"
+                      >
+                        {redeemingIds.includes(item.id) ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Zap className="h-3 w-3" />
+                        )}
+                        <span>Auto-Redeem</span>
+                      </button>
+                    )}
 
                   <a
                     href={redeemHref}

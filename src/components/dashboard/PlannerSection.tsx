@@ -1,5 +1,6 @@
 'use client';
 
+import type { User } from 'firebase/auth';
 import { GachaPlannerPanel } from '@/components/GachaPlannerPanel';
 import { GachaSimulatorPanel } from '@/components/GachaSimulatorPanel';
 import { PrefarmTrackerPanel } from '@/components/PrefarmTrackerPanel';
@@ -7,6 +8,7 @@ import { PullHistoryPanel } from '@/components/PullHistoryPanel';
 import { RedeemCodesPanel } from '@/components/RedeemCodesPanel';
 import { DashboardPanelId, isPanelVisible } from '@/lib/dashboardLayout';
 import { PullItemIconMap } from '@/lib/pullIcons';
+import { UserSyncCredentials } from '@/lib/sync/userCredentials';
 import {
   GachaPlan,
   GachaPlanFormValues,
@@ -25,6 +27,9 @@ import {
 interface PlannerSectionProps {
   now: number;
   selectedGames: GameId[];
+  user?: User | null;
+  canSyncCloud?: boolean;
+  userCredentials?: UserSyncCredentials;
   hiddenPanels: DashboardPanelId[];
   events: GameEvent[];
   redeemCodes: RedeemCode[];
@@ -64,6 +69,9 @@ interface PlannerSectionProps {
 export function PlannerSection({
   now,
   selectedGames,
+  user,
+  canSyncCloud,
+  userCredentials,
   hiddenPanels,
   events,
   redeemCodes,
@@ -98,6 +106,9 @@ export function PlannerSection({
           selectedGames={selectedGames}
           now={now}
           error={redeemCodesError}
+          user={user}
+          canSyncCloud={canSyncCloud}
+          userCredentials={userCredentials}
           onAddCode={onAddRedeemCode}
           onToggleClaimed={onToggleRedeemClaimed}
           onDeleteCode={onDeleteRedeemCode}
