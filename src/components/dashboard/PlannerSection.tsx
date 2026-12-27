@@ -1,6 +1,7 @@
 'use client';
 
 import { GachaPlannerPanel } from '@/components/GachaPlannerPanel';
+import { GachaSimulatorPanel } from '@/components/GachaSimulatorPanel';
 import { PrefarmTrackerPanel } from '@/components/PrefarmTrackerPanel';
 import { PullHistoryPanel } from '@/components/PullHistoryPanel';
 import { RedeemCodesPanel } from '@/components/RedeemCodesPanel';
@@ -11,6 +12,7 @@ import {
   GachaPlanFormValues,
   GameEvent,
   GameId,
+  GameMetaGuide,
   PrefarmItem,
   PrefarmPlan,
   PrefarmPlanFormValues,
@@ -49,6 +51,7 @@ interface PlannerSectionProps {
   pullHistory: PullHistoryEntry[];
   pullHistoryError: string | null;
   pullItemIconMap?: PullItemIconMap;
+  metaGuides: Record<GameId, GameMetaGuide>;
   onAddPullEntry: (values: PullHistoryFormValues) => Promise<void>;
   onUpdatePullEntry: (
     id: string,
@@ -81,6 +84,7 @@ export function PlannerSection({
   pullHistory,
   pullHistoryError,
   pullItemIconMap,
+  metaGuides,
   onAddPullEntry,
   onUpdatePullEntry,
   onImportPullEntries,
@@ -110,6 +114,16 @@ export function PlannerSection({
           onAddPlan={onAddGachaPlan}
           onUpdatePlan={onUpdateGachaPlan}
           onDeletePlan={onDeleteGachaPlan}
+        />
+      )}
+
+      {isPanelVisible('gacha_simulator', hiddenPanels) && (
+        <GachaSimulatorPanel
+          selectedGames={selectedGames}
+          gachaPlans={gachaPlans}
+          pullHistory={pullHistory}
+          metaGuides={metaGuides}
+          itemIconMap={pullItemIconMap}
         />
       )}
 

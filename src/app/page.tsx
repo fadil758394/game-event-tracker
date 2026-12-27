@@ -1153,6 +1153,7 @@ export default function HomePage() {
                 pullHistory={pullHistory}
                 pullHistoryError={pullHistoryError}
                 pullItemIconMap={pullItemIconMap}
+                metaGuides={metaGuides}
                 onAddPullEntry={addPullEntry}
                 onUpdatePullEntry={updatePullEntry}
                 onImportPullEntries={addPullEntriesBatch}

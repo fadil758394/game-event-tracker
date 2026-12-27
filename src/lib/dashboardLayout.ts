@@ -12,6 +12,7 @@ export type DashboardPanelId =
   | 'timeline'
   | 'redeem_codes'
   | 'gacha_planner'
+  | 'gacha_simulator'
   | 'prefarm_tracker'
   | 'pull_history'
   | 'meta_guides'
@@ -89,6 +90,12 @@ export const DASHBOARD_PANELS: DashboardPanelConfig[] = [
     id: 'gacha_planner',
     label: 'Gacha Planner',
     description: 'Kalkulator proyeksi tabungan primogem/jade & target banner',
+    group: 'planner',
+  },
+  {
+    id: 'gacha_simulator',
+    label: 'Gacha Pull Simulator',
+    description: 'Sandbox pull 1x/10x dengan soft pity & simulasi peluang Monte Carlo',
     group: 'planner',
   },
   {
