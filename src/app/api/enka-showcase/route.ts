@@ -6,7 +6,6 @@ import {
   validateEnkaUid,
 } from '@/lib/enkaShowcase';
 
-export const dynamic = 'force-dynamic';
 
 const MAX_CACHE_ENTRIES = 50;
 const MIN_CACHE_TTL_MS = 60 * 1000;
