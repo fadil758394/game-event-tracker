@@ -27,6 +27,7 @@ import {
   MetaFocusRequest,
   MetaGuidesPanel,
 } from '@/components/MetaGuidesPanel';
+import { EnkaShowcasePanel } from '@/components/EnkaShowcasePanel';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { PatchCyclePanel } from '@/components/PatchCyclePanel';
 import { ScraperStatusModal } from '@/components/ScraperStatusModal';
@@ -1178,6 +1179,21 @@ export default function HomePage() {
                 onDeleteTeam={deleteMetaTeam}
                 onImportGuide={importMetaGuide}
                 onResetGame={resetMetaGame}
+              />
+            )}
+
+            {showMeta && (
+              <EnkaShowcasePanel
+                defaultUids={{
+                  genshin:
+                    profilesData?.profiles?.genshin?.uid ||
+                    manualProfiles.genshin?.uid ||
+                    '',
+                  hsr:
+                    profilesData?.profiles?.hsr?.uid ||
+                    manualProfiles.hsr?.uid ||
+                    '',
+                }}
               />
             )}
 
