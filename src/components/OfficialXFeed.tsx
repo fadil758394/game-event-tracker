@@ -46,6 +46,20 @@ function formatPublishedLabel(publishedAt: string | null): string | null {
   return publishedAt;
 }
 
+function sortXPosts(posts: XPostItem[]): XPostItem[] {
+  return [...posts].sort((a, b) => {
+    const ta = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
+    const tb = b.publishedAt ? Date.parse(b.publishedAt) : NaN;
+    if (Number.isFinite(ta) && Number.isFinite(tb) && tb !== ta) return tb - ta;
+    if (a.isOfficialAccount !== b.isOfficialAccount) {
+      return a.isOfficialAccount ? -1 : 1;
+    }
+    if (Number.isFinite(tb)) return 1;
+    if (Number.isFinite(ta)) return -1;
+    return 0;
+  });
+}
+
 export function OfficialXFeed({
   selectedGames,
   searchQuery,
@@ -56,9 +70,7 @@ export function OfficialXFeed({
     [selectedGames]
   );
 
-  const [activeGame, setActiveGame] = useState<GameId>(
-    visibleGames[0] ?? 'genshin'
-  );
+  const [activeFilter, setActiveFilter] = useState<GameId | 'all'>('all');
   const [configured, setConfigured] = useState<boolean>(true);
   const [fromFirestore, setFromFirestore] = useState<boolean>(false);
   const [firestoreChecked, setFirestoreChecked] = useState<boolean>(!db);
@@ -71,10 +83,14 @@ export function OfficialXFeed({
   const [pinningId, setPinningId] = useState<string | null>(null);
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
 
-  // Pastikan activeGame selalu termasuk game yang sedang dipilih di filter global
-  const resolvedGame: GameId = visibleGames.includes(activeGame)
-    ? activeGame
-    : visibleGames[0] ?? 'genshin';
+  // Jika filter game spesifik tidak lagi terpilih di filter global, kembali ke 'all'
+  const resolvedFilter: GameId | 'all' =
+    activeFilter === 'all' || visibleGames.includes(activeFilter)
+      ? activeFilter
+      : 'all';
+
+  const fallbackTargetGame: GameId =
+    resolvedFilter === 'all' ? visibleGames[0] ?? 'genshin' : resolvedFilter;
 
   const loadGameFeedFromApi = useCallback(
     async (gameId: GameId, force: boolean) => {
@@ -90,7 +106,7 @@ export function OfficialXFeed({
     []
   );
 
-  // 1. Prioritaskan baca cache instan dari Firestore (disinkronkan GitHub Actions tiap 12 jam)
+  // 1. Prioritaskan baca cache instan 4 game dari Firestore (disinkronkan GitHub Actions tiap 12 jam)
   useEffect(() => {
     if (!db) return;
     let cancelled = false;
@@ -138,36 +154,35 @@ export function OfficialXFeed({
     };
   }, []);
 
-  const currentState = byGame[resolvedGame];
-  const hasLoadedCurrent = currentState !== undefined;
+  const hasLoadedFallbackTarget = byGame[fallbackTargetGame] !== undefined;
 
-  // 2. Fallback ke API live hanya jika Firestore belum punya data untuk game ini
+  // 2. Fallback ke API live (1 game) hanya jika Firestore belum punya data
   useEffect(() => {
-    if (!firestoreChecked || hasLoadedCurrent) return;
+    if (!firestoreChecked || hasLoadedFallbackTarget) return;
     let cancelled = false;
 
     const run = async () => {
-      setLoadingGame(resolvedGame);
+      setLoadingGame(fallbackTargetGame);
       try {
-        const data = await loadGameFeedFromApi(resolvedGame, false);
+        const data = await loadGameFeedFromApi(fallbackTargetGame, false);
         if (cancelled) return;
         setConfigured(Boolean(data.configured));
         setByGame((prev) => ({
           ...prev,
-          [resolvedGame]: {
+          [fallbackTargetGame]: {
             items: Array.isArray(data.items) ? data.items : [],
             fetchedAt: data.fetchedAt ?? null,
-            error: data.sourceErrors?.[resolvedGame] ?? null,
+            error: data.sourceErrors?.[fallbackTargetGame] ?? null,
           },
         }));
       } catch {
         if (cancelled) return;
         setByGame((prev) => ({
           ...prev,
-          [resolvedGame]: {
+          [fallbackTargetGame]: {
             items: [],
             fetchedAt: Date.now(),
-            error: `Gagal memuat feed X untuk ${GAMES[resolvedGame].shortName}. Coba klik Muat Ulang.`,
+            error: `Gagal memuat feed X untuk ${GAMES[fallbackTargetGame].shortName}. Coba klik Muat Ulang.`,
           },
         }));
       } finally {
@@ -179,35 +194,42 @@ export function OfficialXFeed({
     return () => {
       cancelled = true;
     };
-  }, [firestoreChecked, hasLoadedCurrent, loadGameFeedFromApi, resolvedGame]);
+  }, [
+    fallbackTargetGame,
+    firestoreChecked,
+    hasLoadedFallbackTarget,
+    loadGameFeedFromApi,
+  ]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const data = await loadGameFeedFromApi(resolvedGame, true);
+      const target = fallbackTargetGame;
+      const data = await loadGameFeedFromApi(target, true);
       setFromFirestore(false);
       setConfigured(Boolean(data.configured));
       setByGame((prev) => ({
         ...prev,
-        [resolvedGame]: {
+        [target]: {
           items: Array.isArray(data.items) ? data.items : [],
           fetchedAt: data.fetchedAt ?? null,
-          error: data.sourceErrors?.[resolvedGame] ?? null,
+          error: data.sourceErrors?.[target] ?? null,
         },
       }));
     } catch {
+      const target = fallbackTargetGame;
       setByGame((prev) => ({
         ...prev,
-        [resolvedGame]: {
-          items: prev[resolvedGame]?.items ?? [],
-          fetchedAt: prev[resolvedGame]?.fetchedAt ?? null,
-          error: `Gagal memperbarui feed X untuk ${GAMES[resolvedGame].shortName}. Coba beberapa saat lagi.`,
+        [target]: {
+          items: prev[target]?.items ?? [],
+          fetchedAt: prev[target]?.fetchedAt ?? null,
+          error: `Gagal memperbarui feed X untuk ${GAMES[target].shortName}. Coba beberapa saat lagi.`,
         },
       }));
     } finally {
       setRefreshing(false);
     }
-  }, [loadGameFeedFromApi, resolvedGame]);
+  }, [fallbackTargetGame, loadGameFeedFromApi]);
 
   const handleQuickPin = useCallback(
     async (post: XPostItem) => {
@@ -232,21 +254,60 @@ export function OfficialXFeed({
     [onQuickPin, pinningId]
   );
 
-  const items = useMemo(() => currentState?.items ?? [], [currentState]);
-  const fetchedAt = currentState?.fetchedAt ?? null;
-  const activeError = currentState?.error ?? null;
+  const allVisibleItems = useMemo(() => {
+    const combined: XPostItem[] = [];
+    for (const gid of visibleGames) {
+      const st = byGame[gid];
+      if (st?.items?.length) {
+        combined.push(...st.items);
+      }
+    }
+    return sortXPosts(combined);
+  }, [byGame, visibleGames]);
+
+  const activeItems = useMemo(() => {
+    if (resolvedFilter === 'all') return allVisibleItems;
+    return byGame[resolvedFilter]?.items ?? [];
+  }, [allVisibleItems, byGame, resolvedFilter]);
+
+  const fetchedAt = useMemo(() => {
+    if (resolvedFilter !== 'all') {
+      return byGame[resolvedFilter]?.fetchedAt ?? null;
+    }
+    let latest: number | null = null;
+    for (const gid of visibleGames) {
+      const ts = byGame[gid]?.fetchedAt ?? null;
+      if (ts !== null && (latest === null || ts > latest)) {
+        latest = ts;
+      }
+    }
+    return latest;
+  }, [byGame, resolvedFilter, visibleGames]);
+
+  const errorEntries = useMemo(() => {
+    const targetList =
+      resolvedFilter === 'all' ? visibleGames : [resolvedFilter];
+    const errs: Array<[GameId, string]> = [];
+    for (const gid of targetList) {
+      const msg = byGame[gid]?.error;
+      if (msg) errs.push([gid, msg]);
+    }
+    return errs;
+  }, [byGame, resolvedFilter, visibleGames]);
+
   const isLoading =
-    !firestoreChecked || (loadingGame === resolvedGame && !hasLoadedCurrent);
+    !firestoreChecked ||
+    (loadingGame === fallbackTargetGame && activeItems.length === 0);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
   const officialCount = useMemo(
-    () => items.filter((p) => p.isOfficialAccount).length,
-    [items]
+    () => activeItems.filter((p) => p.isOfficialAccount).length,
+    [activeItems]
   );
 
   const filteredItems = useMemo(() => {
-    return items.filter((post) => {
+    return activeItems.filter((post) => {
       if (officialOnly && !post.isOfficialAccount) {
         return false;
       }
@@ -256,22 +317,34 @@ export function OfficialXFeed({
       }
       return true;
     });
-  }, [items, normalizedSearch, officialOnly]);
+  }, [activeItems, normalizedSearch, officialOnly]);
 
   return (
     <div className="space-y-3">
       {/* Top Game Switcher & Refresh Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveFilter('all')}
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+              resolvedFilter === 'all'
+                ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
+                : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Semua ({allVisibleItems.length})
+          </button>
+
           {visibleGames.map((gid) => {
             const cfg = GAMES[gid];
             const loaded = byGame[gid];
-            const isActive = resolvedGame === gid;
+            const isActive = resolvedFilter === gid;
             return (
               <button
                 key={gid}
                 type="button"
-                onClick={() => setActiveGame(gid)}
+                onClick={() => setActiveFilter(gid)}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                   isActive
                     ? cfg.pillActiveClass
@@ -327,11 +400,11 @@ export function OfficialXFeed({
       </div>
 
       {/* Info catatan kecil */}
-      {configured && !isLoading && items.length > 0 && (
+      {configured && !isLoading && activeItems.length > 0 && (
         <p className="text-[11px] text-slate-500">
           {fromFirestore
-            ? 'Dimuat instan dari cache Firestore (sinkron otomatis tiap 12 jam via GitHub Actions). Klik Muat Ulang hanya jika butuh cek live.'
-            : 'Dimuat per game via /free/x/search (maks. 10 post/game). Pakai tombol Akun Resmi untuk menyaring post dari akun resmi saja.'}
+            ? 'Dimuat instan dari cache Firestore (4 game disinkronkan otomatis tiap 12 jam via GitHub Actions). Klik Muat Ulang hanya jika butuh cek live.'
+            : 'Belum ada cache Firestore — menampilkan hasil live sementara. Jalankan workflow Sync Game Events di GitHub Actions agar 4 game langsung muncul penuh di tab Semua.'}
         </p>
       )}
 
@@ -370,11 +443,13 @@ export function OfficialXFeed({
         </div>
       )}
 
-      {activeError && configured && (
+      {errorEntries.length > 0 && configured && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>
-            {GAMES[resolvedGame].shortName}: {activeError}
+            {errorEntries
+              .map(([gid, msg]) => `${GAMES[gid].shortName}: ${msg}`)
+              .join(' • ')}
           </span>
         </div>
       )}
@@ -385,7 +460,7 @@ export function OfficialXFeed({
           <p className="text-xs text-slate-400">
             Menarik post X untuk{' '}
             <strong className="text-slate-200">
-              {GAMES[resolvedGame].name}
+              {GAMES[fallbackTargetGame].name}
             </strong>{' '}
             via Monid...
           </p>
@@ -401,7 +476,7 @@ export function OfficialXFeed({
       ) : filteredItems.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-4 py-8 text-center text-xs text-slate-400">
           {officialOnly
-            ? 'Belum ada post dari akun resmi yang cocok di 10 hasil teratas saat ini. Matikan filter "Akun Resmi" atau buka profil X langsung di bawah.'
+            ? 'Belum ada post dari akun resmi yang cocok di hasil saat ini. Matikan filter "Akun Resmi" atau buka profil X langsung di bawah.'
             : 'Tidak ada post X yang cocok dengan filter saat ini.'}
         </div>
       ) : (

@@ -26,14 +26,14 @@ export interface XFeedResponse {
 }
 
 /**
- * Daftar handle X resmi (utama + regional resmi) per game untuk menandai
- * hasil /free/x/search yang benar-benar berasal dari akun resmi game.
+ * Daftar handle X resmi versi JP per game untuk menandai
+ * hasil /free/x/search yang benar-benar berasal dari akun resmi JP game.
  */
 export const OFFICIAL_X_HANDLES: Record<GameId, string[]> = {
-  genshin: ['genshin_7', 'genshinimpact'],
-  hsr: ['houkaistarrail', 'honkaistarrail'],
-  endfield: ['akendfieldid', 'akendfield', 'akendfieldjp'],
-  silver_palace: ['silverpalaceidn', 'silverpalace_en', 'silverpalace_ja', 'silverpalace_jp'],
+  genshin: ['genshin_7'],
+  hsr: ['houkaistarrail'],
+  endfield: ['akendfieldjp'],
+  silver_palace: ['silverpalace_ja'],
 };
 
 const MONID_RUN_URL = 'https://api.monid.ai/v1/run';

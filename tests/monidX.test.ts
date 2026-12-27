@@ -15,11 +15,14 @@ test('monidX: formatCompactCount and isOfficialGameHandle work accurately', () =
   assert.equal(formatCompactCount(null), null);
 
   assert.equal(isOfficialGameHandle('genshin', '@Genshin_7'), true);
-  assert.equal(isOfficialGameHandle('genshin', 'GenshinImpact'), true);
+  assert.equal(isOfficialGameHandle('genshin', 'GenshinImpact'), false);
   assert.equal(isOfficialGameHandle('hsr', 'houkaistarrail'), true);
+  assert.equal(isOfficialGameHandle('hsr', 'honkaistarrail'), false);
   assert.equal(isOfficialGameHandle('hsr', 'random_player'), false);
-  assert.equal(isOfficialGameHandle('endfield', 'AKEndfieldID'), true);
-  assert.equal(isOfficialGameHandle('silver_palace', 'SilverPalaceIDN'), true);
+  assert.equal(isOfficialGameHandle('endfield', 'AKEndfieldJP'), true);
+  assert.equal(isOfficialGameHandle('endfield', 'AKEndfieldID'), false);
+  assert.equal(isOfficialGameHandle('silver_palace', 'SilverPalace_JA'), true);
+  assert.equal(isOfficialGameHandle('silver_palace', 'SilverPalaceIDN'), false);
 });
 
 test('monidX: normalizeMonidXPosts parses posts, extracts handle from URL, and flags official accounts', () => {
@@ -101,4 +104,7 @@ test('monidX: always sends maxCost: 0 to /free/x/search with plain keyword query
   const query = buildXSearchQuery('genshin');
   assert.equal(query, 'Genshin_7');
   assert.equal(query.includes('from:'), false);
+  assert.equal(buildXSearchQuery('hsr'), 'houkaistarrail');
+  assert.equal(buildXSearchQuery('endfield'), 'AKEndfieldJP');
+  assert.equal(buildXSearchQuery('silver_palace'), 'SilverPalace_JA');
 });
