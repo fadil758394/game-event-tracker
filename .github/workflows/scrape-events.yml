@@ -2,8 +2,8 @@ name: Sync Game Events (Auto-Scraper)
 
 on:
   schedule:
-    # Berjalan otomatis setiap 12 jam (00:00 UTC = 07:00 WIB & 12:00 UTC = 19:00 WIB)
-    - cron: '0 */12 * * *'
+    # Berjalan otomatis setiap 2 jam (WIB genap/ganjil sesuai UTC)
+    - cron: '0 */2 * * *'
   workflow_dispatch:
 
 permissions:
