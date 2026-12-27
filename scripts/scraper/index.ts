@@ -111,16 +111,7 @@ async function main() {
       console.warn(
         `⚠️  [${meta.label}] Gagal: ${result.errorMessage}\n   ↳ Data lama untuk ${meta.label} di Firestore TIDAK dihapus.`
       );
-      // Jalankan sinkronisasi YouTube & X via Monid ke Firestore secara independen
-  try {
-    await syncSocialFeeds(db, { dryRun: DRY_RUN });
-  } catch (err) {
-    console.warn(
-      `⚠️  [Social Feeds] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
-    );
-  }
-
-  if (!DRY_RUN && db) {
+      if (!DRY_RUN && db) {
         await recordScraperStatus(db, result, 0);
       }
     }
@@ -167,6 +158,15 @@ async function main() {
   } catch (err) {
     console.warn(
       `⚠️  [Redeem Scraper] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  // Jalankan sinkronisasi YouTube & X via Monid ke Firestore secara independen
+  try {
+    await syncSocialFeeds(db, { dryRun: DRY_RUN });
+  } catch (err) {
+    console.warn(
+      `⚠️  [Social Feeds] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 
