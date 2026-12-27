@@ -15,6 +15,7 @@ import { scrapeGenshin } from './sources/genshin';
 import { scrapeHsr } from './sources/hsr';
 import { scrapeAllRedeemCodes } from './sources/redeemCodes';
 import { scrapeSilverPalace } from './sources/silverPalace';
+import { syncSocialFeeds } from './sources/socialFeeds';
 import { GameId, ScrapedEvent, ScraperRunResult } from './types';
 
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -110,7 +111,16 @@ async function main() {
       console.warn(
         `⚠️  [${meta.label}] Gagal: ${result.errorMessage}\n   ↳ Data lama untuk ${meta.label} di Firestore TIDAK dihapus.`
       );
-      if (!DRY_RUN && db) {
+      // Jalankan sinkronisasi YouTube & X via Monid ke Firestore secara independen
+  try {
+    await syncSocialFeeds(db, { dryRun: DRY_RUN });
+  } catch (err) {
+    console.warn(
+      `⚠️  [Social Feeds] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  if (!DRY_RUN && db) {
         await recordScraperStatus(db, result, 0);
       }
     }

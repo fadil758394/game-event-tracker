@@ -821,6 +821,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Background-synced social feeds (YouTube & X via GitHub Actions + Monid):
+    // owner read-only; written exclusively by Firebase Admin SDK.
+    match /social_feeds/{feedId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
     // Pinned X (Twitter) posts collection: single-owner access.
     // Posts are immutable once pinned; users delete and re-pin if needed.
     // Supports: onSnapshot(collection(db, 'pinned_x_posts')), addPinnedPost,

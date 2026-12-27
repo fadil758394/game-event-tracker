@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
   BadgeCheck,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   Repeat2,
 } from 'lucide-react';
+import { db } from '@/lib/firebase';
 import { GAMES, GAME_ORDER } from '@/lib/games';
 import {
   XFeedResponse,
@@ -58,6 +60,8 @@ export function OfficialXFeed({
     visibleGames[0] ?? 'genshin'
   );
   const [configured, setConfigured] = useState<boolean>(true);
+  const [fromFirestore, setFromFirestore] = useState<boolean>(false);
+  const [firestoreChecked, setFirestoreChecked] = useState<boolean>(!db);
   const [byGame, setByGame] = useState<Partial<Record<GameId, GameFeedState>>>(
     {}
   );
@@ -72,28 +76,80 @@ export function OfficialXFeed({
     ? activeGame
     : visibleGames[0] ?? 'genshin';
 
-  const loadGameFeed = useCallback(async (gameId: GameId, force: boolean) => {
-    const url = force
-      ? `/api/x-feed?game=${gameId}&force=1`
-      : `/api/x-feed?game=${gameId}`;
-    const res = await fetch(url, {
-      cache: force ? 'no-store' : 'default',
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as XFeedResponse;
+  const loadGameFeedFromApi = useCallback(
+    async (gameId: GameId, force: boolean) => {
+      const url = force
+        ? `/api/x-feed?game=${gameId}&force=1`
+        : `/api/x-feed?game=${gameId}`;
+      const res = await fetch(url, {
+        cache: force ? 'no-store' : 'default',
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as XFeedResponse;
+    },
+    []
+  );
+
+  // 1. Prioritaskan baca cache instan dari Firestore (disinkronkan GitHub Actions tiap 12 jam)
+  useEffect(() => {
+    if (!db) return;
+    let cancelled = false;
+
+    const unsubscribe = onSnapshot(
+      doc(db, 'social_feeds', 'x'),
+      (snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          const data = snap.data();
+          const syncedItems = Array.isArray(data.items)
+            ? (data.items as XPostItem[])
+            : [];
+          const syncedAt =
+            typeof data.fetchedAt === 'number' ? data.fetchedAt : null;
+          const syncedErrors =
+            (data.sourceErrors as Partial<Record<GameId, string>>) ?? {};
+
+          if (syncedItems.length > 0) {
+            const grouped: Partial<Record<GameId, GameFeedState>> = {};
+            for (const gid of GAME_ORDER) {
+              grouped[gid] = {
+                items: syncedItems.filter((p) => p.gameId === gid),
+                fetchedAt: syncedAt,
+                error: syncedErrors[gid] ?? null,
+              };
+            }
+            setByGame(grouped);
+            setFromFirestore(true);
+            setConfigured(true);
+            setFirestoreChecked(true);
+            return;
+          }
+        }
+        setFirestoreChecked(true);
+      },
+      () => {
+        if (!cancelled) setFirestoreChecked(true);
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const currentState = byGame[resolvedGame];
   const hasLoadedCurrent = currentState !== undefined;
 
+  // 2. Fallback ke API live hanya jika Firestore belum punya data untuk game ini
   useEffect(() => {
-    if (hasLoadedCurrent) return;
+    if (!firestoreChecked || hasLoadedCurrent) return;
     let cancelled = false;
 
     const run = async () => {
       setLoadingGame(resolvedGame);
       try {
-        const data = await loadGameFeed(resolvedGame, false);
+        const data = await loadGameFeedFromApi(resolvedGame, false);
         if (cancelled) return;
         setConfigured(Boolean(data.configured));
         setByGame((prev) => ({
@@ -123,12 +179,13 @@ export function OfficialXFeed({
     return () => {
       cancelled = true;
     };
-  }, [hasLoadedCurrent, loadGameFeed, resolvedGame]);
+  }, [firestoreChecked, hasLoadedCurrent, loadGameFeedFromApi, resolvedGame]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const data = await loadGameFeed(resolvedGame, true);
+      const data = await loadGameFeedFromApi(resolvedGame, true);
+      setFromFirestore(false);
       setConfigured(Boolean(data.configured));
       setByGame((prev) => ({
         ...prev,
@@ -150,7 +207,7 @@ export function OfficialXFeed({
     } finally {
       setRefreshing(false);
     }
-  }, [loadGameFeed, resolvedGame]);
+  }, [loadGameFeedFromApi, resolvedGame]);
 
   const handleQuickPin = useCallback(
     async (post: XPostItem) => {
@@ -178,7 +235,8 @@ export function OfficialXFeed({
   const items = useMemo(() => currentState?.items ?? [], [currentState]);
   const fetchedAt = currentState?.fetchedAt ?? null;
   const activeError = currentState?.error ?? null;
-  const isLoading = loadingGame === resolvedGame && !hasLoadedCurrent;
+  const isLoading =
+    !firestoreChecked || (loadingGame === resolvedGame && !hasLoadedCurrent);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
@@ -247,7 +305,7 @@ export function OfficialXFeed({
 
         <div className="flex items-center gap-2">
           <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-            Monid $0 Free
+            {fromFirestore ? 'Sync Firestore • $0' : 'Monid $0 Free'}
           </span>
           {fetchedAt && (
             <span className="hidden text-[11px] text-slate-500 sm:inline">
@@ -268,14 +326,12 @@ export function OfficialXFeed({
         </div>
       </div>
 
-      {/* Info catatan kecil tentang sifat /free/x/search */}
+      {/* Info catatan kecil */}
       {configured && !isLoading && items.length > 0 && (
         <p className="text-[11px] text-slate-500">
-          Dimuat per game via{' '}
-          <code className="font-mono text-slate-400">/free/x/search</code>{' '}
-          (maks. 10 post/game, cache 30 menit). Pakai tombol{' '}
-          <span className="text-slate-300">Akun Resmi</span> untuk menyaring
-          post dari akun resmi saja.
+          {fromFirestore
+            ? 'Dimuat instan dari cache Firestore (sinkron otomatis tiap 12 jam via GitHub Actions). Klik Muat Ulang hanya jika butuh cek live.'
+            : 'Dimuat per game via /free/x/search (maks. 10 post/game). Pakai tombol Akun Resmi untuk menyaring post dari akun resmi saja.'}
         </p>
       )}
 
@@ -302,12 +358,8 @@ export function OfficialXFeed({
                 >
                   app.monid.ai
                 </a>{' '}
-                ke{' '}
-                <code className="rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[11px]">
-                  .env.local
-                </code>{' '}
-                / Vercel Environment Variables untuk menarik post X secara
-                otomatis (terkunci{' '}
+                ke GitHub Actions Secrets / Vercel Environment Variables untuk
+                menarik post X secara otomatis (terkunci{' '}
                 <code className="rounded bg-slate-950/70 px-1 py-0.5 font-mono text-[11px]">
                   maxCost: 0
                 </code>{' '}
@@ -335,7 +387,7 @@ export function OfficialXFeed({
             <strong className="text-slate-200">
               {GAMES[resolvedGame].name}
             </strong>{' '}
-            via Monid (biasanya butuh 5–20 detik)...
+            via Monid...
           </p>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {Array.from({ length: 4 }).map((_, i) => (

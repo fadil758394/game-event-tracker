@@ -4,6 +4,8 @@ import {
   fetchOfficialYoutubeFeed,
 } from '@/lib/monidYoutube';
 
+export const maxDuration = 60;
+
 /** Cache 30 menit agar hemat kuota gratis Monid (50 call/jam, 200/hari) */
 const FEED_CACHE_TTL_MS = 30 * 60 * 1000;
 const FORCE_COOLDOWN_MS = 2 * 60 * 1000;

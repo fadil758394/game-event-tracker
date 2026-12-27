@@ -221,7 +221,7 @@ async function callMonidFreeEndpoint(
       maxCost: 0,
       input: { body },
     }),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(45_000),
   });
 
   if (res.status === 429) {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
   ExternalLink,
@@ -9,6 +10,7 @@ import {
   RefreshCw,
   Video,
 } from 'lucide-react';
+import { db } from '@/lib/firebase';
 import { GAMES, GAME_ORDER } from '@/lib/games';
 import {
   OFFICIAL_YOUTUBE_CHANNELS,
@@ -41,6 +43,7 @@ export function OfficialYoutubeFeed({
   const [items, setItems] = useState<YoutubeVideoItem[]>([]);
   const [configured, setConfigured] = useState<boolean>(true);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const [fromFirestore, setFromFirestore] = useState<boolean>(false);
   const [sourceErrors, setSourceErrors] = useState<
     Partial<Record<GameId, string>>
   >({});
@@ -51,7 +54,7 @@ export function OfficialYoutubeFeed({
     'all'
   );
 
-  const loadFeed = useCallback(async (force: boolean) => {
+  const loadFeedFromApi = useCallback(async (force: boolean) => {
     const url = force ? '/api/youtube-feed?force=1' : '/api/youtube-feed';
     const res = await fetch(url, {
       cache: force ? 'no-store' : 'default',
@@ -62,33 +65,85 @@ export function OfficialYoutubeFeed({
 
   useEffect(() => {
     let cancelled = false;
-    loadFeed(false)
-      .then((data) => {
-        if (cancelled) return;
-        setConfigured(Boolean(data.configured));
-        setItems(Array.isArray(data.items) ? data.items : []);
-        setFetchedAt(data.fetchedAt ?? null);
-        setSourceErrors(data.sourceErrors ?? {});
-        setFetchError(null);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setFetchError('Gagal memuat feed YouTube resmi. Coba klik Muat Ulang.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    let fallbackTriggered = false;
 
+    const triggerApiFallback = () => {
+      if (fallbackTriggered || cancelled) return;
+      fallbackTriggered = true;
+      loadFeedFromApi(false)
+        .then((data) => {
+          if (cancelled) return;
+          setFromFirestore(false);
+          setConfigured(Boolean(data.configured));
+          setItems(Array.isArray(data.items) ? data.items : []);
+          setFetchedAt(data.fetchedAt ?? null);
+          setSourceErrors(data.sourceErrors ?? {});
+          setFetchError(null);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setFetchError(
+            'Gagal memuat feed YouTube resmi. Coba klik Muat Ulang.'
+          );
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    };
+
+    // Prioritaskan baca cache instan dari Firestore (disinkronkan GitHub Actions tiap 12 jam)
+    if (db) {
+      const unsubscribe = onSnapshot(
+        doc(db, 'social_feeds', 'youtube'),
+        (snap) => {
+          if (cancelled) return;
+          if (snap.exists()) {
+            const data = snap.data();
+            const syncedItems = Array.isArray(data.items)
+              ? (data.items as YoutubeVideoItem[])
+              : [];
+            if (syncedItems.length > 0) {
+              setFromFirestore(true);
+              setConfigured(true);
+              setItems(syncedItems);
+              setFetchedAt(
+                typeof data.fetchedAt === 'number' ? data.fetchedAt : null
+              );
+              setSourceErrors(
+                (data.sourceErrors as Partial<Record<GameId, string>>) ?? {}
+              );
+              setFetchError(null);
+              setLoading(false);
+              return;
+            }
+          }
+          // Belum pernah di-sync oleh GitHub Actions -> fallback ke API live
+          triggerApiFallback();
+        },
+        () => {
+          // Permission denied (belum login/deploy rules) -> fallback ke API live
+          triggerApiFallback();
+        }
+      );
+
+      return () => {
+        cancelled = true;
+        unsubscribe();
+      };
+    }
+
+    triggerApiFallback();
     return () => {
       cancelled = true;
     };
-  }, [loadFeed]);
+  }, [loadFeedFromApi]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     setFetchError(null);
     try {
-      const data = await loadFeed(true);
+      const data = await loadFeedFromApi(true);
+      setFromFirestore(false);
       setConfigured(Boolean(data.configured));
       setItems(Array.isArray(data.items) ? data.items : []);
       setFetchedAt(data.fetchedAt ?? null);
@@ -98,7 +153,7 @@ export function OfficialYoutubeFeed({
     } finally {
       setRefreshing(false);
     }
-  }, [loadFeed]);
+  }, [loadFeedFromApi]);
 
   const visibleGames = useMemo(
     () => GAME_ORDER.filter((id) => selectedGames.includes(id)),
@@ -165,7 +220,7 @@ export function OfficialYoutubeFeed({
 
         <div className="flex items-center gap-2">
           <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-            Monid $0 Free
+            {fromFirestore ? 'Sync Firestore • $0' : 'Monid $0 Free'}
           </span>
           {fetchedAt && (
             <span className="hidden text-[11px] text-slate-500 sm:inline">
@@ -196,7 +251,11 @@ export function OfficialYoutubeFeed({
                 MONID_API_KEY belum dipasang
               </p>
               <p className="leading-relaxed text-amber-100/85">
-                Tambahkan <code className="rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[11px]">MONID_API_KEY</code> gratis dari{' '}
+                Tambahkan{' '}
+                <code className="rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[11px]">
+                  MONID_API_KEY
+                </code>{' '}
+                gratis dari{' '}
                 <a
                   href="https://app.monid.ai"
                   target="_blank"
@@ -205,7 +264,12 @@ export function OfficialYoutubeFeed({
                 >
                   app.monid.ai
                 </a>{' '}
-                ke <code className="rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[11px]">.env.local</code> / Vercel Environment Variables untuk menarik video YouTube resmi secara otomatis (terkunci <code className="rounded bg-slate-950/70 px-1 py-0.5 font-mono text-[11px]">maxCost: 0</code> / gratis).
+                ke GitHub Actions Secrets / Vercel Environment Variables untuk
+                menarik video YouTube resmi secara otomatis (terkunci{' '}
+                <code className="rounded bg-slate-950/70 px-1 py-0.5 font-mono text-[11px]">
+                  maxCost: 0
+                </code>{' '}
+                / gratis).
               </p>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {visibleGames.map((gid) => {
