@@ -8,8 +8,10 @@ import {
   Newspaper,
   Pin,
   Plus,
+  Tv,
 } from 'lucide-react';
 import { OfficialNewsFeed } from '@/components/OfficialNewsFeed';
+import { OfficialYoutubeFeed } from '@/components/OfficialYoutubeFeed';
 import { PinXPostModal } from '@/components/PinXPostModal';
 import { XTweetEmbedCard } from '@/components/XTweetEmbedCard';
 import { GAMES, GAME_ORDER, X_POST_TAG_LABELS } from '@/lib/games';
@@ -24,7 +26,7 @@ interface XFeedPanelProps {
   onDeletePost: (postId: string) => Promise<void>;
 }
 
-type ActiveSubTab = 'news' | 'pinned';
+type ActiveSubTab = 'news' | 'youtube' | 'pinned';
 
 export function XFeedPanel({
   selectedGames,
@@ -178,6 +180,19 @@ export function XFeedPanel({
                 Berita Resmi
               </button>
               <button
+                id="tab-official-youtube"
+                type="button"
+                onClick={() => setSubTab('youtube')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  subTab === 'youtube'
+                    ? 'bg-slate-800 text-rose-200 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Tv className="h-3.5 w-3.5 text-rose-400" />
+                Video YouTube
+              </button>
+              <button
                 id="tab-x-pinned"
                 type="button"
                 onClick={() => setSubTab('pinned')}
@@ -198,6 +213,11 @@ export function XFeedPanel({
 
           {subTab === 'news' ? (
             <OfficialNewsFeed
+              selectedGames={selectedGames}
+              searchQuery={searchQuery}
+            />
+          ) : subTab === 'youtube' ? (
+            <OfficialYoutubeFeed
               selectedGames={selectedGames}
               searchQuery={searchQuery}
             />

@@ -10,10 +10,20 @@ import {
   Sparkles,
   Swords,
   Trash2,
+  Loader2,
+  Play,
   Users,
   X,
+  Tv,
 } from 'lucide-react';
 import { GAMES } from '@/lib/games';
+import {
+  YoutubeGuideResponse,
+  buildGuideSearchQuery,
+  buildYoutubeFallbackSearchUrl,
+  formatCompactViews,
+  formatVideoDuration,
+} from '@/lib/monidYoutube';
 import {
   META_TIERS,
   META_TIER_STYLES,
@@ -38,6 +48,8 @@ interface MetaCharacterModalProps {
   onDelete?: (characterId: string) => Promise<void>;
   onClose: () => void;
 }
+
+const CLIENT_GUIDE_CACHE = new Map<string, YoutubeGuideResponse>();
 
 function splitLines(value: string): string[] {
   return value
@@ -98,6 +110,34 @@ export function MetaCharacterModal({
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const guideCacheKey = character ? `${gameId}:${character.name.toLowerCase()}` : '';
+  const [guideData, setGuideData] = useState<YoutubeGuideResponse | null>(() =>
+    guideCacheKey ? CLIENT_GUIDE_CACHE.get(guideCacheKey) ?? null : null
+  );
+  const [loadingGuides, setLoadingGuides] = useState(false);
+  const [guideFetchError, setGuideFetchError] = useState<string | null>(null);
+
+  const handleLoadYoutubeGuides = async () => {
+    if (!character || loadingGuides) return;
+    setLoadingGuides(true);
+    setGuideFetchError(null);
+    try {
+      const res = await fetch(
+        `/api/youtube-guides?game=${encodeURIComponent(gameId)}&character=${encodeURIComponent(character.name)}`
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as YoutubeGuideResponse;
+      if (json.configured && !json.error) {
+        CLIENT_GUIDE_CACHE.set(guideCacheKey, json);
+      }
+      setGuideData(json);
+    } catch {
+      setGuideFetchError('Gagal memuat video guide. Coba lagi nanti.');
+    } finally {
+      setLoadingGuides(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -442,6 +482,108 @@ export function MetaCharacterModal({
                 </div>
               </div>
             )}
+
+            {/* Video Build Guides YouTube (Monid $0 Free) */}
+            <div className="rounded-xl border border-slate-800/90 bg-slate-900/60 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  <Tv className="h-3.5 w-3.5 text-rose-400" />
+                  Video Build Guide YouTube
+                </p>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={buildYoutubeFallbackSearchUrl(
+                      buildGuideSearchQuery(gameId, character.name)
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200"
+                  >
+                    Buka di YouTube
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <button
+                    type="button"
+                    disabled={loadingGuides}
+                    onClick={handleLoadYoutubeGuides}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/25 disabled:opacity-50"
+                  >
+                    {loadingGuides ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Play className="h-3 w-3 fill-rose-300 text-rose-300" />
+                    )}
+                    <span>{guideData ? 'Muat Ulang' : 'Cari Video Guide'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {guideFetchError && (
+                <p className="mt-2 text-xs text-rose-300">{guideFetchError}</p>
+              )}
+
+              {guideData && !guideData.configured && (
+                <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
+                  Pasang <code className="font-mono">MONID_API_KEY</code> gratis dari app.monid.ai di env untuk memuat video langsung di sini, atau klik <strong>Buka di YouTube</strong> di atas.
+                </p>
+              )}
+
+              {guideData?.error && (
+                <p className="mt-2 text-xs text-amber-300">{guideData.error}</p>
+              )}
+
+              {guideData && guideData.configured && guideData.items.length > 0 && (
+                <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                  {guideData.items.map((vid) => {
+                    const dur = formatVideoDuration(vid.durationSeconds);
+                    const views = formatCompactViews(vid.views);
+                    return (
+                      <a
+                        key={vid.id}
+                        href={vid.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex gap-2.5 rounded-lg border border-slate-800 bg-slate-950/70 p-2 transition hover:border-rose-500/45 hover:bg-slate-900"
+                      >
+                        <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-md bg-slate-900">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={vid.thumbnailUrl}
+                            alt={vid.title}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                          {dur && (
+                            <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 font-mono text-[9px] font-semibold text-white">
+                              {dur}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-slate-100 group-hover:text-white">
+                            {vid.title}
+                          </p>
+                          <p className="mt-1 truncate text-[10px] text-slate-400">
+                            {vid.channelName}
+                            {views ? ` • ${views}` : ''}
+                          </p>
+                        </div>
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
+
+              {guideData &&
+                guideData.configured &&
+                !guideData.error &&
+                guideData.items.length === 0 && (
+                  <p className="mt-2 text-xs text-slate-400">
+                    Tidak ada video guide ditemukan untuk {character.name}.
+                  </p>
+                )}
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
