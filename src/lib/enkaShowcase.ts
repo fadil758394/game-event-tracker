@@ -886,3 +886,184 @@ export async function fetchEnkaShowcase(
   const meta = options?.skipMetadataFetch ? null : await loadGenshinMetadata(fetchImpl);
   return normalizeGenshinEnkaPayload(raw, uid, meta);
 }
+
+export interface EnkaBreakpointCheck {
+  label: string;
+  valueLabel: string;
+  status: 'optimal' | 'good' | 'warn';
+  note: string;
+}
+
+export interface EnkaBuildEvaluation {
+  grade: 'S+' | 'S' | 'A' | 'B' | 'C';
+  score: number;
+  badgeClass: string;
+  checks: EnkaBreakpointCheck[];
+}
+
+function parseNumericStat(stats: EnkaStatItem[], pattern: RegExp): number | null {
+  const found = stats.find((s) => pattern.test(s.label));
+  if (!found) return null;
+  const cleaned = found.value.replace(/[^0-9.]/g, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Memberi nilai build karakter (S+ / S / A / B / C) dari data Enka Showcase
+ * berdasarkan Total Crit Value, rasio Crit, Energy Recharge (Genshin), dan
+ * SPD Breakpoint MoC (HSR: 120 / 134 / 143 / 160).
+ */
+export function evaluateEnkaBuild(
+  game: EnkaGameId,
+  character: EnkaCharacterBuild
+): EnkaBuildEvaluation {
+  const checks: EnkaBreakpointCheck[] = [];
+  let score = 0;
+
+  // 1. Total Crit Value (bobot maks 45 poin)
+  const cv = Math.max(0, character.totalCritValue);
+  const cvScore = Math.min(45, Math.round((cv / 220) * 45));
+  score += cvScore;
+  checks.push({
+    label: 'Crit Value',
+    valueLabel: `${cv} CV`,
+    status: cv >= 180 ? 'optimal' : cv >= 130 ? 'good' : 'warn',
+    note:
+      cv >= 220
+        ? 'Relik/Artefak kelas endgame (Godlike).'
+        : cv >= 180
+          ? 'Build sudah sangat matang untuk endgame.'
+          : cv >= 130
+            ? 'Cukup kuat; masih ada ruang upgrade substat.'
+            : 'CV masih rendah (abaikan jika karakter Support/Break/DoT).',
+  });
+
+  // 2. Rasio CRIT Rate vs CRIT DMG (bobot maks 25 poin)
+  const cr = parseNumericStat(character.stats, /crit\s*rate/i);
+  const cd = parseNumericStat(character.stats, /crit\s*dmg/i);
+  if (cr !== null && cd !== null && (cr > 0 || cd > 0)) {
+    const ratio = cr > 0 ? cd / cr : 0;
+    const isBalanced = cr >= 60 && cr <= 100 && ratio >= 1.6 && ratio <= 2.4;
+    const isOvercap = cr > 100;
+    const ratioScore = isBalanced ? 25 : cr >= 50 && cd >= 100 ? 18 : 10;
+    score += ratioScore;
+    checks.push({
+      label: 'Rasio Crit',
+      valueLabel: `${cr.toFixed(1)}% / ${cd.toFixed(1)}%`,
+      status: isBalanced ? 'optimal' : isOvercap ? 'warn' : 'good',
+      note: isOvercap
+        ? 'CRIT Rate overcap (>100%), sebagian stat terbuang.'
+        : isBalanced
+          ? 'Rasio mendekati ideal 1:2.'
+          : cr < 55
+            ? 'CRIT Rate masih agak rendah; prioritaskan CR untuk konsistensi.'
+            : 'Rasio cukup oke, bisa diseimbangkan ke 1:2.',
+    });
+  } else {
+    score += 15;
+  }
+
+  // 3. Game-specific Breakpoint Check (bobot maks 20 poin)
+  if (game === 'hsr') {
+    const spd = parseNumericStat(character.stats, /^spd$|^speed$/i);
+    if (spd !== null) {
+      let spdStatus: EnkaBreakpointCheck['status'] = 'warn';
+      let spdNote = 'Di bawah 120 SPD (Base SPD / cocok untuk carry lambat atau dengan AA support).';
+      let spdScore = 10;
+
+      if (spd >= 160) {
+        spdStatus = 'optimal';
+        spdNote = 'Breakpoint 160+ (Hyper-Speed: 4 aksi di 2 cycle pertama MoC).';
+        spdScore = 20;
+      } else if (spd >= 143) {
+        spdStatus = 'optimal';
+        spdNote = 'Breakpoint 143+ (Fast: 5 aksi dalam 3 cycle pertama).';
+        spdScore = 18;
+      } else if (spd >= 134) {
+        spdStatus = 'optimal';
+        spdNote = 'Breakpoint 134+ (Standar MoC: 2 aksi di Cycle 0).';
+        spdScore = 17;
+      } else if (spd >= 120) {
+        spdStatus = 'good';
+        spdNote = 'Breakpoint 120+ (memenuhi syarat aktif Planar Set).';
+        spdScore = 14;
+      }
+      score += spdScore;
+      checks.push({
+        label: 'SPD Breakpoint',
+        valueLabel: `${Math.round(spd)} SPD`,
+        status: spdStatus,
+        note: spdNote,
+      });
+    } else {
+      score += 12;
+    }
+  } else {
+    const er = parseNumericStat(character.stats, /energy\s*recharge/i);
+    if (er !== null) {
+      const erStatus: EnkaBreakpointCheck['status'] =
+        er >= 140 ? 'optimal' : er >= 120 ? 'good' : 'warn';
+      score += er >= 140 ? 20 : er >= 120 ? 15 : 11;
+      checks.push({
+        label: 'Energy Recharge',
+        valueLabel: `${er.toFixed(1)}%`,
+        status: erStatus,
+        note:
+          er >= 180
+            ? 'Sangat nyaman untuk rotasi Burst konsisten.'
+            : er >= 130
+              ? 'ER seimbang untuk kebanyakan tim.'
+              : 'ER rendah — pastikan ada battery atau karakter tidak bergantung Burst.',
+      });
+    } else {
+      score += 12;
+    }
+  }
+
+  // 4. Kelengkapan Equipment (bobot maks 10 poin)
+  const expectedPieces = game === 'hsr' ? 6 : 5;
+  const equippedCount = character.equipment.length;
+  score += Math.min(10, Math.round((equippedCount / expectedPieces) * 10));
+
+  const finalScore = Math.max(0, Math.min(100, score));
+
+  if (finalScore >= 88) {
+    return {
+      grade: 'S+',
+      score: finalScore,
+      badgeClass: 'border-amber-400/50 bg-amber-500/20 text-amber-200',
+      checks,
+    };
+  }
+  if (finalScore >= 76) {
+    return {
+      grade: 'S',
+      score: finalScore,
+      badgeClass: 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200',
+      checks,
+    };
+  }
+  if (finalScore >= 62) {
+    return {
+      grade: 'A',
+      score: finalScore,
+      badgeClass: 'border-sky-400/50 bg-sky-500/20 text-sky-200',
+      checks,
+    };
+  }
+  if (finalScore >= 46) {
+    return {
+      grade: 'B',
+      score: finalScore,
+      badgeClass: 'border-slate-600 bg-slate-800/80 text-slate-200',
+      checks,
+    };
+  }
+  return {
+    grade: 'C',
+    score: finalScore,
+    badgeClass: 'border-rose-400/50 bg-rose-500/20 text-rose-200',
+    checks,
+  };
+}

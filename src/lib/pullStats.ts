@@ -177,4 +177,139 @@ export function calculatePityDistribution(
   };
 }
 
+export interface LuckRating {
+  tier: 'S+' | 'S' | 'A' | 'B' | 'C';
+  label: string;
+  score: number;
+  badgeClass: string;
+  summary: string;
+}
 
+/**
+ * Menghitung rating keberuntungan (Luck Index 0-100) berdasarkan rata-rata pity
+ * (baseline ~62.5) dan win-rate 50/50 (baseline 50%).
+ */
+export function calculateLuckRating(stats: PullHistoryStats): LuckRating {
+  if (stats.totalFiveStars === 0) {
+    return {
+      tier: 'B',
+      label: 'Belum Ada Data',
+      score: 50,
+      badgeClass: 'border-slate-700 bg-slate-800/70 text-slate-300',
+      summary: 'Tambahkan atau impor riwayat pull B5 untuk menghitung rating hoki.',
+    };
+  }
+
+  // Semakin rendah averagePity dari 62.5, semakin tinggi skor pity (maks +35 / min -35)
+  const pityDelta = (62.5 - stats.averagePity) * 1.35;
+  const winRateDelta =
+    stats.fiftyFiftyWinRate !== null
+      ? (stats.fiftyFiftyWinRate - 50) * 0.45
+      : 0;
+
+  const rawScore = Math.round(
+    Math.max(5, Math.min(99, 55 + pityDelta + winRateDelta))
+  );
+
+  if (rawScore >= 82) {
+    return {
+      tier: 'S+',
+      label: 'Hoki Sultan',
+      score: rawScore,
+      badgeClass: 'border-amber-400/50 bg-amber-500/20 text-amber-200',
+      summary: `Rata-rata pity ${stats.averagePity} jauh lebih hemat dari ekspektasi (~62.5).`,
+    };
+  }
+  if (rawScore >= 68) {
+    return {
+      tier: 'S',
+      label: 'Di Atas Rata-rata',
+      score: rawScore,
+      badgeClass: 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200',
+      summary: `Rata-rata pity ${stats.averagePity} cukup konsisten dapat B5 sebelum hard pity.`,
+    };
+  }
+  if (rawScore >= 52) {
+    return {
+      tier: 'A',
+      label: 'Cukup Hoki',
+      score: rawScore,
+      badgeClass: 'border-sky-400/50 bg-sky-500/20 text-sky-200',
+      summary: `Performa gacha berada di kisaran normal-sehat (avg pity ${stats.averagePity}).`,
+    };
+  }
+  if (rawScore >= 36) {
+    return {
+      tier: 'B',
+      label: 'Rata-rata',
+      score: rawScore,
+      badgeClass: 'border-slate-600 bg-slate-800/80 text-slate-200',
+      summary: `Sering menyentuh soft pity (avg pity ${stats.averagePity}).`,
+    };
+  }
+  return {
+    tier: 'C',
+    label: 'Langganan Hard Pity',
+    score: rawScore,
+    badgeClass: 'border-rose-400/50 bg-rose-500/20 text-rose-200',
+    summary: `Rata-rata pity ${stats.averagePity} cenderung berat—siapkan tabungan ekstra.`,
+  };
+}
+
+export interface MonthlyPullBucket {
+  monthKey: string;
+  label: string;
+  pulls: number;
+  fiveStars: number;
+  avgPity: number;
+}
+
+const MONTH_SHORT_ID = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
+export function calculateMonthlyPullTimeline(
+  entries: PullHistoryEntry[],
+  maxMonths = 8
+): MonthlyPullBucket[] {
+  const byMonth = new Map<string, { pulls: number; fiveStars: number }>();
+
+  for (const e of entries) {
+    if (!Number.isFinite(e.pulledAt)) continue;
+    // Geser ke WIB (UTC+7)
+    const wib = new Date(e.pulledAt + 7 * 60 * 60 * 1000);
+    const year = wib.getUTCFullYear();
+    const month = wib.getUTCMonth();
+    const key = `${year}-${String(month + 1).padStart(2, '0')}`;
+    const prev = byMonth.get(key) ?? { pulls: 0, fiveStars: 0 };
+    prev.pulls += Math.max(1, e.pity);
+    prev.fiveStars += 1;
+    byMonth.set(key, prev);
+  }
+
+  return Array.from(byMonth.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-Math.max(1, maxMonths))
+    .map(([monthKey, data]) => {
+      const [yStr, mStr] = monthKey.split('-');
+      const mIdx = Math.max(0, Math.min(11, Number(mStr) - 1));
+      return {
+        monthKey,
+        label: `${MONTH_SHORT_ID[mIdx]} '${yStr.slice(-2)}`,
+        pulls: data.pulls,
+        fiveStars: data.fiveStars,
+        avgPity: Math.round((data.pulls / Math.max(1, data.fiveStars)) * 10) / 10,
+      };
+    });
+}

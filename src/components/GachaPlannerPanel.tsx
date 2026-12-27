@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import {
   Calculator,
   CheckCircle2,
@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { calculateGachaProjection } from '@/lib/gacha';
+import { calculateGachaProjection, calculateMultiBannerRoadmap } from '@/lib/gacha';
 import { GAME_ORDER, GAMES } from '@/lib/games';
 import {
   DAY_MS,
@@ -62,7 +62,34 @@ export function GachaPlannerPanel({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const visiblePlans = plans.filter((p) => selectedGames.includes(p.gameId));
+  const visiblePlans = useMemo(
+    () => plans.filter((p) => selectedGames.includes(p.gameId)),
+    [plans, selectedGames]
+  );
+
+  const roadmapGames = useMemo(
+    () =>
+      GAME_ORDER.filter(
+        (gid) =>
+          selectedGames.includes(gid) &&
+          visiblePlans.filter((p) => p.gameId === gid).length >= 2
+      ),
+    [selectedGames, visiblePlans]
+  );
+
+  const [roadmapGame, setRoadmapGame] = useState<GameId | null>(null);
+  const activeRoadmapGame =
+    roadmapGame && roadmapGames.includes(roadmapGame)
+      ? roadmapGame
+      : (roadmapGames[0] ?? null);
+
+  const roadmap = useMemo(
+    () =>
+      activeRoadmapGame
+        ? calculateMultiBannerRoadmap(visiblePlans, activeRoadmapGame, now, events)
+        : null,
+    [activeRoadmapGame, events, now, visiblePlans]
+  );
 
   const openNewForm = () => {
     setEditingId(null);
@@ -354,6 +381,128 @@ export function GachaPlannerPanel({
             </button>
           </div>
         </form>
+      )}
+
+      {/* Multi-Banner Pull Roadmap (otomatis muncul jika ada >= 2 target di game yang sama) */}
+      {roadmap && activeRoadmapGame && (
+        <div className="mb-4 rounded-xl border border-purple-500/30 bg-[#0c1018] p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-purple-200">
+                Roadmap Multi-Banner Berurutan
+              </h3>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Simulasi saldo pull berantai (sisa pull banner sebelumnya otomatis diteruskan ke banner berikutnya).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {roadmapGames.map((gid) => {
+                const cfg = GAMES[gid];
+                return (
+                  <button
+                    key={gid}
+                    type="button"
+                    onClick={() => setRoadmapGame(gid)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      activeRoadmapGame === gid
+                        ? cfg.pillActiveClass
+                        : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${cfg.dotClass}`} />
+                    {cfg.shortName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Ringkasan Saldo Roadmap */}
+          <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-lg border border-slate-800/80 bg-slate-950/70 px-3 py-2">
+              <span className="block text-[10px] text-slate-500">Modal Awal + Pity</span>
+              <span className="font-mono text-sm font-bold text-slate-100">
+                {roadmap.initialEffectivePulls} pull
+              </span>
+            </div>
+            <div className="rounded-lg border border-slate-800/80 bg-slate-950/70 px-3 py-2">
+              <span className="block text-[10px] text-slate-500">Total Pemasukan</span>
+              <span className="font-mono text-sm font-bold text-sky-300">
+                +{roadmap.totalProjectedIncomePulls} pull
+              </span>
+            </div>
+            <div className="rounded-lg border border-slate-800/80 bg-slate-950/70 px-3 py-2">
+              <span className="block text-[10px] text-slate-500">Total Kebutuhan</span>
+              <span className="font-mono text-sm font-bold text-purple-200">
+                {roadmap.totalTargetPulls} pull
+              </span>
+            </div>
+            <div className="rounded-lg border border-slate-800/80 bg-slate-950/70 px-3 py-2">
+              <span className="block text-[10px] text-slate-500">Saldo Akhir</span>
+              <span
+                className={`font-mono text-sm font-bold ${
+                  roadmap.finalBalancePulls >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                }`}
+              >
+                {roadmap.finalBalancePulls >= 0
+                  ? `+${roadmap.finalBalancePulls} pull`
+                  : `${roadmap.finalBalancePulls} pull`}
+              </span>
+            </div>
+          </div>
+
+          {/* Step Cards Berantai */}
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+            {roadmap.steps.map((step, idx) => {
+              const statusStyle =
+                step.status === 'safe'
+                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                  : step.status === 'tight'
+                    ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                    : 'border-rose-500/35 bg-rose-500/10 text-rose-300';
+              const statusLabel =
+                step.status === 'safe'
+                  ? `Aman (+${step.surplusOrDeficit})`
+                  : step.status === 'tight'
+                    ? `Mepet (${step.surplusOrDeficit})`
+                    : `Kurang ${Math.abs(step.surplusOrDeficit)} pull`;
+              return (
+                <div
+                  key={step.planId}
+                  className="rounded-xl border border-slate-800/90 bg-slate-950/75 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold text-purple-300">
+                      #{idx + 1} • +{step.daysFromPrevious} hari
+                    </span>
+                    <span
+                      className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${statusStyle}`}
+                    >
+                      {statusLabel}
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate text-xs font-bold text-slate-100">
+                    {step.targetName}
+                  </p>
+                  <p className="text-[10px] text-slate-500" suppressHydrationWarning>
+                    {formatWibShortDate(step.targetDate)}
+                  </p>
+                  <div className="mt-2 flex items-center justify-between border-t border-slate-800/70 pt-2 font-mono text-[10px] text-slate-400">
+                    <span>
+                      Tersedia: <strong className="text-slate-200">{step.availableBeforePull}</strong>
+                    </span>
+                    <span>
+                      Target: <strong className="text-purple-200">{step.targetPulls}</strong>
+                    </span>
+                    <span>
+                      Sisa: <strong className="text-emerald-300">{step.carryoverAfterPull}</strong>
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       {visiblePlans.length === 0 ? (

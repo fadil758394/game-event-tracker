@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import {
-  AtSign,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -12,7 +11,6 @@ import {
   Tv,
 } from 'lucide-react';
 import { OfficialNewsFeed } from '@/components/OfficialNewsFeed';
-import { OfficialXFeed } from '@/components/OfficialXFeed';
 import { OfficialYoutubeFeed } from '@/components/OfficialYoutubeFeed';
 import { PinXPostModal } from '@/components/PinXPostModal';
 import { XTweetEmbedCard } from '@/components/XTweetEmbedCard';
@@ -28,7 +26,7 @@ interface XFeedPanelProps {
   onDeletePost: (postId: string) => Promise<void>;
 }
 
-type ActiveSubTab = 'news' | 'youtube' | 'x_feed' | 'pinned';
+type ActiveSubTab = 'news' | 'youtube' | 'pinned';
 
 export function XFeedPanel({
   selectedGames,
@@ -88,7 +86,7 @@ export function XFeedPanel({
             </h2>
             <p className="text-xs text-slate-400">
               Feed pengumuman resmi 4 game (HoYoLAB, Gryphline, Elementa), video
-              YouTube, pencarian post X gratis Monid, &amp; pin post penting
+              YouTube terbaru (RSS), &amp; pin post X penting
             </p>
           </div>
         </button>
@@ -195,19 +193,6 @@ export function XFeedPanel({
                 Video YouTube
               </button>
               <button
-                id="tab-official-x"
-                type="button"
-                onClick={() => setSubTab('x_feed')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  subTab === 'x_feed'
-                    ? 'bg-slate-800 text-sky-200 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <AtSign className="h-3.5 w-3.5 text-sky-400" />
-                Post X
-              </button>
-              <button
                 id="tab-x-pinned"
                 type="button"
                 onClick={() => setSubTab('pinned')}
@@ -236,13 +221,32 @@ export function XFeedPanel({
               selectedGames={selectedGames}
               searchQuery={searchQuery}
             />
-          ) : subTab === 'x_feed' ? (
-            <OfficialXFeed
-              selectedGames={selectedGames}
-              searchQuery={searchQuery}
-              onQuickPin={onAddPost}
-            />
-          ) : filteredPosts.length === 0 ? (
+          ) : (
+            <div className="space-y-3">
+              {/* Pintasan langsung ke 4 akun X resmi versi JP */}
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800/70 bg-slate-950/60 px-3 py-2">
+                <span className="mr-1 text-[11px] font-medium text-slate-400">
+                  Buka profil X JP resmi:
+                </span>
+                {visibleGameIds.map((id) => {
+                  const cfg = GAMES[id];
+                  return (
+                    <a
+                      key={id}
+                      href={cfg.xProfileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-[11px] text-slate-200 transition hover:border-sky-500/40 hover:text-white"
+                    >
+                      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dotClass}`} />
+                      <span className="font-mono">@{cfg.xHandle}</span>
+                      <ExternalLink className="h-2.5 w-2.5 text-slate-500" />
+                    </a>
+                  );
+                })}
+              </div>
+
+              {filteredPosts.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-5 py-10 text-center">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
                 <Pin className="h-5 w-5" />
@@ -268,14 +272,16 @@ export function XFeedPanel({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {filteredPosts.map((post) => (
-                <XTweetEmbedCard
-                  key={post.id}
-                  post={post}
-                  onDelete={onDeletePost}
-                />
-              ))}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  {filteredPosts.map((post) => (
+                    <XTweetEmbedCard
+                      key={post.id}
+                      post={post}
+                      onDelete={onDeletePost}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

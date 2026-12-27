@@ -220,7 +220,7 @@ export function OfficialYoutubeFeed({
 
         <div className="flex items-center gap-2">
           <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-            {fromFirestore ? 'Sync Firestore • $0' : 'Monid $0 Free'}
+            {fromFirestore ? 'Sync Firestore • RSS' : 'YouTube RSS • $0'}
           </span>
           {fetchedAt && (
             <span className="hidden text-[11px] text-slate-500 sm:inline">

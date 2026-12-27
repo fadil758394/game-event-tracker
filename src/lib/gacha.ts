@@ -92,3 +92,136 @@ export function calculateGachaProjection(
     pullsDelta,
   };
 }
+
+export interface MultiBannerStep {
+  planId: string;
+  targetName: string;
+  targetDate: number;
+  daysFromPrevious: number;
+  startingPulls: number;
+  intervalIncomePulls: number;
+  availableBeforePull: number;
+  targetPulls: number;
+  surplusOrDeficit: number;
+  carryoverAfterPull: number;
+  status: 'safe' | 'tight' | 'deficit';
+}
+
+export interface MultiBannerRoadmap {
+  gameId: GachaPlan['gameId'];
+  initialEffectivePulls: number;
+  totalTargetPulls: number;
+  totalProjectedIncomePulls: number;
+  finalBalancePulls: number;
+  steps: MultiBannerStep[];
+}
+
+/**
+ * Mensimulasikan roadmap tarik multi-banner berurutan untuk satu game.
+ * Sisa pull (carryover) setelah banner N otomatis diteruskan ke banner N+1,
+ * ditambah pemasukan harian, monthly pass, endgame, dan event di jeda waktu antar banner.
+ */
+export function calculateMultiBannerRoadmap(
+  plans: GachaPlan[],
+  gameId: GachaPlan['gameId'],
+  nowMs: number,
+  activeEventsForGame: GameEvent[] = []
+): MultiBannerRoadmap | null {
+  const ordered = plans
+    .filter((p) => p.gameId === gameId)
+    .sort((a, b) => a.targetDate - b.targetDate);
+
+  if (ordered.length === 0) return null;
+
+  const game = GAMES[gameId];
+  const pullCost = Math.max(1, game.pullCost);
+  const first = ordered[0];
+  const initialCurrencyPulls = Math.floor(
+    Math.max(0, first.currentCurrency) / pullCost
+  );
+  const initialEffectivePulls =
+    Math.max(0, first.currentPulls) +
+    initialCurrencyPulls +
+    Math.max(0, first.pityCount);
+
+  let carryover = initialEffectivePulls;
+  let prevTimestamp = nowMs;
+  let totalTargetPulls = 0;
+  let totalProjectedIncomePulls = 0;
+  const perEventBonus = gameId === 'endfield' ? 1000 : 420;
+
+  const steps: MultiBannerStep[] = ordered.map((plan) => {
+    const windowStart = prevTimestamp;
+    const windowEnd = Math.max(windowStart, plan.targetDate);
+    const daysFromPrevious = Math.max(
+      0,
+      Math.ceil((windowEnd - windowStart) / DAY_MS)
+    );
+
+    const dailyCurrency = daysFromPrevious * game.dailyIncome;
+    const passCurrency = plan.monthlyPass
+      ? daysFromPrevious * game.monthlyPassDailyIncome
+      : 0;
+    const endgameCurrency = Math.floor(
+      (daysFromPrevious / 30) * game.endgameMonthlyIncome
+    );
+
+    const windowEvents = activeEventsForGame.filter(
+      (ev) =>
+        ev.gameId === gameId &&
+        !ev.completed &&
+        ev.category === 'event' &&
+        ev.endTime > windowStart &&
+        ev.startTime <= windowEnd
+    );
+    const eventCurrency = windowEvents.length * perEventBonus;
+
+    const intervalIncomePulls = Math.floor(
+      (dailyCurrency + passCurrency + endgameCurrency + eventCurrency) / pullCost
+    );
+
+    const startingPulls = carryover;
+    const availableBeforePull = startingPulls + intervalIncomePulls;
+    const targetPulls = Math.max(1, plan.targetPulls);
+    const surplusOrDeficit = availableBeforePull - targetPulls;
+    const carryoverAfterPull = Math.max(0, surplusOrDeficit);
+
+    const status: MultiBannerStep['status'] =
+      surplusOrDeficit >= 0
+        ? 'safe'
+        : surplusOrDeficit >= -25
+          ? 'tight'
+          : 'deficit';
+
+    totalTargetPulls += targetPulls;
+    totalProjectedIncomePulls += intervalIncomePulls;
+    carryover = carryoverAfterPull;
+    prevTimestamp = windowEnd;
+
+    return {
+      planId: plan.id,
+      targetName: plan.targetName,
+      targetDate: plan.targetDate,
+      daysFromPrevious,
+      startingPulls,
+      intervalIncomePulls,
+      availableBeforePull,
+      targetPulls,
+      surplusOrDeficit,
+      carryoverAfterPull,
+      status,
+    };
+  });
+
+  const finalBalancePulls =
+    initialEffectivePulls + totalProjectedIncomePulls - totalTargetPulls;
+
+  return {
+    gameId,
+    initialEffectivePulls,
+    totalTargetPulls,
+    totalProjectedIncomePulls,
+    finalBalancePulls,
+    steps,
+  };
+}

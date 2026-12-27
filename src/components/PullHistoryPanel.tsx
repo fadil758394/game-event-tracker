@@ -22,6 +22,8 @@ import { PullItemIconMap, resolvePullItemIconUrls } from '@/lib/pullIcons';
 import { deduplicatePullImports, parsePullImport } from '@/lib/pullImport';
 import {
   calculateBannerBreakdown,
+  calculateLuckRating,
+  calculateMonthlyPullTimeline,
   calculatePityDistribution,
   calculatePullStats,
 } from '@/lib/pullStats';
@@ -269,6 +271,13 @@ export function PullHistoryPanel({
 
   const recentTrend = useMemo(
     () => visibleEntries.slice(0, 12).reverse(),
+    [visibleEntries]
+  );
+
+  const luckRating = useMemo(() => calculateLuckRating(stats), [stats]);
+
+  const monthlyTimeline = useMemo(
+    () => calculateMonthlyPullTimeline(visibleEntries, 8),
     [visibleEntries]
   );
 
@@ -940,6 +949,73 @@ export function PullHistoryPanel({
                 );
               })}
             </div>
+          </div>
+
+          {/* Luck Rating & Monthly Pull Spending Chart */}
+          <div className="rounded-xl border border-slate-800/80 bg-[#0c1018] p-3.5 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`rounded-lg border px-2 py-0.5 font-mono text-xs font-bold ${luckRating.badgeClass}`}
+                >
+                  Grade {luckRating.tier} • {luckRating.score}/100
+                </span>
+                <span className="text-xs font-semibold text-slate-200">
+                  {luckRating.label}
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                {luckRating.summary}
+              </span>
+            </div>
+
+            {monthlyTimeline.length > 0 && (
+              <div className="mt-3 border-t border-slate-800/70 pt-3">
+                <div className="mb-2 flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-300">
+                    Volume Pull per Bulan (Maks. 8 Bulan Terakhir)
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    Total pull &amp; jumlah B5
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+                  {monthlyTimeline.map((m) => {
+                    const maxPulls = Math.max(
+                      1,
+                      ...monthlyTimeline.map((x) => x.pulls)
+                    );
+                    const pct = Math.max(
+                      12,
+                      Math.round((m.pulls / maxPulls) * 100)
+                    );
+                    return (
+                      <div
+                        key={m.monthKey}
+                        className="flex flex-col justify-end rounded-lg border border-slate-800/70 bg-slate-950/70 p-2"
+                        title={`${m.label}: ${m.pulls} pull (${m.fiveStars} B5, avg pity ${m.avgPity})`}
+                      >
+                        <div className="flex h-16 items-end justify-center pb-1">
+                          <div
+                            className="w-6 rounded-t bg-gradient-to-t from-sky-500/80 to-indigo-400/90"
+                            style={{ height: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="text-center font-mono text-[10px] font-bold text-slate-200">
+                          {m.pulls}
+                        </span>
+                        <span className="text-center text-[9px] text-amber-300">
+                          {m.fiveStars}★ (avg {m.avgPity})
+                        </span>
+                        <span className="mt-0.5 text-center font-mono text-[9px] text-slate-500">
+                          {m.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

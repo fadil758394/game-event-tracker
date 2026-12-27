@@ -250,16 +250,142 @@ async function callMonidFreeEndpoint(
   return json.output ?? json.data ?? [];
 }
 
+const YOUTUBE_RSS_TIMEOUT_MS = 15_000;
+const channelIdCache = new Map<string, string>();
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .trim();
+}
+
+export function parseYoutubeRssXml(
+  xml: string,
+  defaults: { gameId: GameId; channelName: string }
+): YoutubeVideoItem[] {
+  const entries = xml.match(/<entry>[\s\S]*?<\/entry>/gi) ?? [];
+  const seen = new Set<string>();
+  const out: YoutubeVideoItem[] = [];
+
+  for (const entry of entries) {
+    const idMatch = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i);
+    const id = idMatch?.[1]?.trim() ?? '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const titleMatch = entry.match(/<title>([\s\S]*?)<\/title>/i);
+    const title = titleMatch?.[1] ? decodeXmlEntities(titleMatch[1]) : '';
+    if (!title) continue;
+
+    const publishedMatch = entry.match(/<published>([^<]+)<\/published>/i);
+    const publishedAt = publishedMatch?.[1]?.trim() ?? null;
+
+    const authorMatch = entry.match(
+      /<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/i
+    );
+    const channelName = authorMatch?.[1]
+      ? decodeXmlEntities(authorMatch[1])
+      : defaults.channelName;
+
+    const thumbMatch = entry.match(/<media:thumbnail[^>]+url="([^"]+)"/i);
+    const thumbnailUrl =
+      thumbMatch?.[1]?.trim() ||
+      `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+
+    const viewsMatch = entry.match(/<media:statistics[^>]+views="(\d+)"/i);
+    const views = viewsMatch?.[1] ? toNumberOrNull(viewsMatch[1]) : null;
+
+    out.push({
+      id,
+      gameId: defaults.gameId,
+      title,
+      url: `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`,
+      thumbnailUrl,
+      channelName,
+      views,
+      durationSeconds: null,
+      publishedAt,
+    });
+  }
+
+  return out;
+}
+
+async function resolveYoutubeChannelId(
+  channelUrl: string,
+  fetchImpl: typeof fetch
+): Promise<string | null> {
+  const cached = channelIdCache.get(channelUrl);
+  if (cached) return cached;
+
+  const res = await fetchImpl(channelUrl, {
+    method: 'GET',
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'Accept-Language': 'ja,en;q=0.9',
+    },
+    signal: AbortSignal.timeout(YOUTUBE_RSS_TIMEOUT_MS),
+  });
+  if (!res.ok) return null;
+
+  const html = await res.text();
+  const match =
+    html.match(/"externalId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"/) ||
+    html.match(/"channelId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"/) ||
+    html.match(/youtube\.com\/channel\/(UC[a-zA-Z0-9_-]{22})/);
+
+  const channelId = match?.[1] ?? null;
+  if (channelId) {
+    channelIdCache.set(channelUrl, channelId);
+  }
+  return channelId;
+}
+
+async function fetchYoutubeOfficialRss(
+  gameId: GameId,
+  perGameLimit: number,
+  fetchImpl: typeof fetch
+): Promise<YoutubeVideoItem[]> {
+  const ch = OFFICIAL_YOUTUBE_CHANNELS[gameId];
+  const channelId = await resolveYoutubeChannelId(ch.channelUrl, fetchImpl);
+  if (!channelId) {
+    throw new Error(`Channel ID YouTube tidak ditemukan untuk ${ch.handle}`);
+  }
+
+  const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`;
+  const res = await fetchImpl(rssUrl, {
+    method: 'GET',
+    headers: { Accept: 'application/atom+xml,application/xml,text/xml' },
+    signal: AbortSignal.timeout(YOUTUBE_RSS_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    throw new Error(`YouTube RSS HTTP ${res.status}`);
+  }
+
+  const xml = await res.text();
+  return parseYoutubeRssXml(xml, {
+    gameId,
+    channelName: ch.channelName,
+  }).slice(0, perGameLimit);
+}
+
 export async function fetchOfficialYoutubeFeed(options?: {
   apiKey?: string;
   games?: GameId[];
   perGameLimit?: number;
+  preferRss?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<YoutubeFeedResponse> {
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
+  const preferRss = options?.preferRss ?? true;
   const nowMs = Date.now();
 
-  if (!apiKey) {
+  if (!apiKey && !preferRss) {
     return {
       configured: false,
       cached: false,
@@ -276,6 +402,30 @@ export async function fetchOfficialYoutubeFeed(options?: {
   const settled = await Promise.allSettled(
     targetGames.map(async (gameId) => {
       const ch = OFFICIAL_YOUTUBE_CHANNELS[gameId];
+
+      // 1. Prioritaskan YouTube Official RSS Feed ($0, 100% kronologis terbaru, tanpa kuota Monid)
+      if (preferRss) {
+        try {
+          const rssVideos = await fetchYoutubeOfficialRss(
+            gameId,
+            perGameLimit,
+            fetchImpl
+          );
+          if (rssVideos.length > 0) {
+            return { gameId, videos: rssVideos };
+          }
+        } catch (rssErr) {
+          if (!apiKey) {
+            throw rssErr;
+          }
+        }
+      }
+
+      if (!apiKey) {
+        return { gameId, videos: [] as YoutubeVideoItem[] };
+      }
+
+      // 2. Fallback ke Monid /free/youtube/channel-videos ($0 Free)
       const raw = await callMonidFreeEndpoint(
         '/free/youtube/channel-videos',
         { channel: ch.handle },

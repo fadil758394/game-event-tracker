@@ -20,13 +20,16 @@ import {
   EnkaCharacterBuild,
   EnkaGameId,
   EnkaShowcaseResponse,
+  evaluateEnkaBuild,
   validateEnkaUid,
 } from '@/lib/enkaShowcase';
+import { GameId, GameMetaGuide } from '@/types/event';
 import { GAMES } from '@/lib/games';
 import { formatWibTime } from '@/lib/time';
 
 interface EnkaShowcasePanelProps {
   defaultUids?: Partial<Record<EnkaGameId, string>>;
+  metaGuides?: Partial<Record<GameId, GameMetaGuide>>;
 }
 
 const STORAGE_KEY = 'enka_showcase_last_uids_v1';
@@ -121,7 +124,7 @@ function CharacterPortrait({
   );
 }
 
-export function EnkaShowcasePanel({ defaultUids }: EnkaShowcasePanelProps) {
+export function EnkaShowcasePanel({ defaultUids, metaGuides }: EnkaShowcasePanelProps) {
   const [activeGame, setActiveGame] = useState<EnkaGameId>('genshin');
   const [uidByGame, setUidByGame] = useState<Record<EnkaGameId, string>>(() => {
     const stored = readStoredUids();
@@ -551,6 +554,79 @@ export function EnkaShowcasePanel({ defaultUids }: EnkaShowcasePanelProps) {
                     </div>
                   )}
                 </div>
+
+                {/* Build Grader & Breakpoint Checker */}
+                {(() => {
+                  const evaluation = evaluateEnkaBuild(activeGame, selectedCharacter);
+                  const matchedMeta = metaGuides?.[activeGame]?.characters.find(
+                    (c) =>
+                      c.name.trim().toLowerCase() ===
+                      selectedCharacter.name.trim().toLowerCase()
+                  );
+                  return (
+                    <div className="rounded-xl border border-white/10 bg-slate-950/65 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-300">
+                          <Award className="h-3.5 w-3.5 text-amber-300" />
+                          <span>Build Grader &amp; Breakpoint</span>
+                        </div>
+                        <span
+                          className={`rounded-md border px-2 py-0.5 font-mono text-xs font-bold ${evaluation.badgeClass}`}
+                        >
+                          Grade {evaluation.grade} ({evaluation.score}/100)
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 space-y-1.5">
+                        {evaluation.checks.map((chk) => {
+                          const dotCls =
+                            chk.status === 'optimal'
+                              ? 'bg-emerald-400'
+                              : chk.status === 'good'
+                                ? 'bg-sky-400'
+                                : 'bg-amber-400';
+                          return (
+                            <div
+                              key={chk.label}
+                              className="rounded-lg bg-slate-900/80 px-2.5 py-2 text-[11px]"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+                                  <span className={`h-1.5 w-1.5 rounded-full ${dotCls}`} />
+                                  {chk.label}
+                                </span>
+                                <span className="font-mono font-semibold text-slate-100">
+                                  {chk.valueLabel}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-[10px] text-slate-400">
+                                {chk.note}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {matchedMeta && (
+                        <div className="mt-2.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-2 text-[11px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-indigo-200">
+                              Referensi Meta Guide
+                            </span>
+                            <span className="rounded bg-indigo-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-100">
+                              Tier {matchedMeta.tier} • {matchedMeta.role}
+                            </span>
+                          </div>
+                          {matchedMeta.build?.substats && (
+                            <p className="mt-1 text-[10px] text-slate-300">
+                              Substat target: {matchedMeta.build.substats}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Weapon / Light Cone */}
                 {selectedCharacter.weapon && (

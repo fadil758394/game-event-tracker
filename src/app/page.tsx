@@ -1184,6 +1184,7 @@ export default function HomePage() {
 
             {showMeta && (
               <EnkaShowcasePanel
+                metaGuides={metaGuides}
                 defaultUids={{
                   genshin:
                     profilesData?.profiles?.genshin?.uid ||

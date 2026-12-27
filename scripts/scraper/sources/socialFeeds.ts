@@ -1,17 +1,13 @@
 import { Firestore, Timestamp } from 'firebase-admin/firestore';
 import { GAME_ORDER } from '../../../src/lib/games';
 import {
-  XPostItem,
-  fetchOfficialXFeed,
-} from '../../../src/lib/monidX';
-import {
   YoutubeVideoItem,
   fetchOfficialYoutubeFeed,
 } from '../../../src/lib/monidYoutube';
 import { GameId } from '../../../src/types/event';
 
 const SOCIAL_FEEDS_COLLECTION = 'social_feeds';
-const CALL_DELAY_MS = 2_000;
+const CALL_DELAY_MS = 1_500;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -59,7 +55,7 @@ function sortByPublishedDesc<T extends { publishedAt: string | null }>(
 
 async function readExistingItems<T>(
   db: Firestore | null,
-  docId: 'youtube' | 'x'
+  docId: 'youtube'
 ): Promise<T[]> {
   if (!db) return [];
   try {
@@ -79,16 +75,10 @@ export async function syncSocialFeeds(
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
   const dryRun = Boolean(options?.dryRun);
 
-  if (!apiKey) {
-    console.log(
-      'ℹ️  [Social Feeds] MONID_API_KEY belum diset di environment/Secrets — skip sync YouTube & X.'
-    );
-    return;
-  }
+  console.log(
+    '\n[Social Feeds] Mulai sinkronisasi YouTube Official RSS (fallback Monid $0)...'
+  );
 
-  console.log('\n[Social Feeds] Mulai sinkronisasi sequential YouTube & X via Monid ($0 Free)...');
-
-  // 1. YouTube Official Channels (sequential 1 game per call untuk hindari rate-limit/timeout)
   const ytIncoming: Partial<Record<GameId, YoutubeVideoItem[]>> = {};
   const ytErrors: Partial<Record<GameId, string>> = {};
   const ytFailed = new Set<GameId>();
@@ -98,6 +88,7 @@ export async function syncSocialFeeds(
       apiKey,
       games: [gameId],
       perGameLimit: 5,
+      preferRss: true,
     });
     if (res.sourceErrors[gameId]) {
       ytErrors[gameId] = res.sourceErrors[gameId];
@@ -105,7 +96,7 @@ export async function syncSocialFeeds(
       console.warn(`⚠️  [YouTube][${gameId}] Gagal: ${res.sourceErrors[gameId]}`);
     } else {
       ytIncoming[gameId] = res.items;
-      console.log(`✅ [YouTube][${gameId}] Berhasil mengambil ${res.items.length} video.`);
+      console.log(`✅ [YouTube][${gameId}] Berhasil mengambil ${res.items.length} video terbaru.`);
     }
     await sleep(CALL_DELAY_MS);
   }
@@ -132,51 +123,5 @@ export async function syncSocialFeeds(
     );
   } else {
     console.log(`   ↳ [YouTube][DRY RUN] Total video siap simpan: ${mergedYt.length}.`);
-  }
-
-  // 2. X Public Search per Game (sequential 1 game per call, limit <= 10)
-  const xIncoming: Partial<Record<GameId, XPostItem[]>> = {};
-  const xErrors: Partial<Record<GameId, string>> = {};
-  const xFailed = new Set<GameId>();
-
-  for (const gameId of GAME_ORDER) {
-    const res = await fetchOfficialXFeed({
-      apiKey,
-      games: [gameId],
-      perGameLimit: 10,
-    });
-    if (res.sourceErrors[gameId]) {
-      xErrors[gameId] = res.sourceErrors[gameId];
-      xFailed.add(gameId);
-      console.warn(`⚠️  [X Feed][${gameId}] Gagal: ${res.sourceErrors[gameId]}`);
-    } else {
-      xIncoming[gameId] = res.items;
-      console.log(`✅ [X Feed][${gameId}] Berhasil mengambil ${res.items.length} post.`);
-    }
-    await sleep(CALL_DELAY_MS);
-  }
-
-  const existingX = await readExistingItems<XPostItem>(db, 'x');
-  const mergedX = sortByPublishedDesc(
-    mergeItemsByGame(existingX, xIncoming, xFailed)
-  );
-
-  if (!dryRun && db) {
-    const nowMs = Date.now();
-    await db.collection(SOCIAL_FEEDS_COLLECTION).doc('x').set(
-      {
-        feedId: 'x',
-        items: mergedX,
-        fetchedAt: nowMs,
-        sourceErrors: xErrors,
-        updatedAt: Timestamp.fromMillis(nowMs),
-      },
-      { merge: true }
-    );
-    console.log(
-      `   ↳ [X Feed] Tersimpan di Firestore (${SOCIAL_FEEDS_COLLECTION}/x): ${mergedX.length} post.`
-    );
-  } else {
-    console.log(`   ↳ [X Feed][DRY RUN] Total post siap simpan: ${mergedX.length}.`);
   }
 }

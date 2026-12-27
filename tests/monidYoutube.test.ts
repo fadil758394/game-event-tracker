@@ -7,6 +7,7 @@ import {
   formatCompactViews,
   formatVideoDuration,
   normalizeMonidYoutubeVideos,
+  parseYoutubeRssXml,
 } from '../src/lib/monidYoutube';
 
 test('monidYoutube: formatCompactViews and formatVideoDuration format cleanly', () => {
@@ -90,10 +91,33 @@ test('monidYoutube: always sends maxCost: 0 to Monid /v1/run and handles unconfi
   const feed = await fetchOfficialYoutubeFeed({
     apiKey: 'monid_test_key',
     games: ['genshin', 'hsr'],
+    preferRss: false,
     fetchImpl: mockFetch,
   });
   assert.equal(feed.configured, true);
   assert.equal(feed.items.length, 2);
   assert.equal(sentPayloads[1].maxCost, 0);
   assert.equal(sentPayloads[1].endpoint, '/free/youtube/channel-videos');
+});
+
+test('monidYoutube: parseYoutubeRssXml parses official Atom feed entries cleanly', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+    <entry>
+      <yt:videoId>abcDEF12345</yt:videoId>
+      <title>Ver.4.9 Trailer &amp; Livestream</title>
+      <published>2026-12-27T09:00:00+00:00</published>
+      <author><name>崩壊：スターレイル</name></author>
+      <media:group>
+        <media:thumbnail url="https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg" />
+        <media:community><media:statistics views="123456" /></media:community>
+      </media:group>
+    </entry>
+  </feed>`;
+  const items = parseYoutubeRssXml(xml, { gameId: 'hsr', channelName: '崩壊：スターレイル' });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, 'abcDEF12345');
+  assert.equal(items[0].title, 'Ver.4.9 Trailer & Livestream');
+  assert.equal(items[0].views, 123456);
+  assert.equal(items[0].publishedAt, '2026-12-27T09:00:00+00:00');
 });
