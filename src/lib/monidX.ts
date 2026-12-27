@@ -352,17 +352,159 @@ async function callMonidFreeXSearch(
   return extractMonidRunOutput(json);
 }
 
+const X_SYNDICATION_BASE_URL =
+  'https://syndication.twitter.com/srv/timeline-profile/screen-name';
+const X_SYNDICATION_TIMEOUT_MS = 15_000;
+
+export function parseXSyndicationHtml(
+  html: string,
+  gameId: GameId,
+  limit = 10
+): XPostItem[] {
+  const match = html.match(
+    /<script\s+id="__NEXT_DATA__"\s+type="application\/json"[^>]*>([\s\S]*?)<\/script>/i
+  );
+  if (!match?.[1]) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(match[1]);
+  } catch {
+    return [];
+  }
+
+  const entries =
+    (parsed as {
+      props?: { pageProps?: { timeline?: { entries?: unknown[] } } };
+    })?.props?.pageProps?.timeline?.entries ?? [];
+
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+
+  const seen = new Set<string>();
+  const out: XPostItem[] = [];
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const tweet = (entry as { content?: { tweet?: Record<string, unknown> } })
+      .content?.tweet;
+    if (!tweet || typeof tweet !== 'object') continue;
+
+    const rawId =
+      (typeof tweet.id_str === 'string' && tweet.id_str.trim()) ||
+      (typeof tweet.id === 'number' || typeof tweet.id === 'string'
+        ? String(tweet.id).trim()
+        : '');
+    if (!rawId || seen.has(rawId)) continue;
+    seen.add(rawId);
+
+    const user = (tweet.user as Record<string, unknown> | undefined) ?? {};
+    const authorHandle = normalizeHandle(
+      typeof user.screen_name === 'string'
+        ? user.screen_name
+        : GAMES[gameId].xHandle
+    );
+    const authorName =
+      typeof user.name === 'string' && user.name.trim()
+        ? user.name.trim()
+        : null;
+
+    const rawText =
+      (typeof tweet.full_text === 'string' && tweet.full_text.trim()) ||
+      (typeof tweet.text === 'string' && tweet.text.trim()) ||
+      '';
+
+    const rawCreatedAt =
+      typeof tweet.created_at === 'string' ? tweet.created_at.trim() : '';
+    let publishedAt: string | null = null;
+    if (rawCreatedAt) {
+      const ms = Date.parse(rawCreatedAt);
+      publishedAt = Number.isFinite(ms)
+        ? new Date(ms).toISOString()
+        : rawCreatedAt;
+    }
+
+    const entitiesMedia = (
+      tweet.entities as { media?: Array<{ media_url_https?: string }> } | undefined
+    )?.media;
+    const extMedia = (
+      tweet.extended_entities as
+        | { media?: Array<{ media_url_https?: string }> }
+        | undefined
+    )?.media;
+    const thumbnailUrl =
+      extMedia?.[0]?.media_url_https ||
+      entitiesMedia?.[0]?.media_url_https ||
+      null;
+
+    const viewsObj = (tweet.views ?? tweet.ext_views) as
+      | { count?: unknown }
+      | undefined;
+
+    out.push({
+      id: rawId,
+      gameId,
+      text: rawText || '(Tanpa teks)',
+      url: `https://x.com/${encodeURIComponent(authorHandle || GAMES[gameId].xHandle)}/status/${encodeURIComponent(rawId)}`,
+      authorHandle: authorHandle || GAMES[gameId].xHandle,
+      authorName,
+      isOfficialAccount: isOfficialGameHandle(gameId, authorHandle),
+      publishedAt,
+      thumbnailUrl,
+      likes: toNumberOrNull(tweet.favorite_count),
+      reposts: toNumberOrNull(tweet.retweet_count),
+      comments: toNumberOrNull(tweet.reply_count),
+      views: toNumberOrNull(viewsObj?.count),
+    });
+  }
+
+  // Urutkan murni berdasarkan waktu posting terbaru (mengabaikan posisi pinned tweet lama di atas)
+  out.sort((a, b) => {
+    const ta = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
+    const tb = b.publishedAt ? Date.parse(b.publishedAt) : NaN;
+    if (Number.isFinite(ta) && Number.isFinite(tb) && tb !== ta) return tb - ta;
+    if (Number.isFinite(tb)) return 1;
+    if (Number.isFinite(ta)) return -1;
+    return 0;
+  });
+
+  return out.slice(0, Math.max(1, limit));
+}
+
+async function fetchFromXSyndication(
+  gameId: GameId,
+  limit: number,
+  fetchImpl: typeof fetch = fetch
+): Promise<XPostItem[]> {
+  const handle = GAMES[gameId].xHandle;
+  const url = `${X_SYNDICATION_BASE_URL}/${encodeURIComponent(handle)}`;
+  const res = await fetchImpl(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'ja,en;q=0.9',
+    },
+    signal: AbortSignal.timeout(X_SYNDICATION_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    throw new Error(`X Syndication HTTP ${res.status}`);
+  }
+  const html = await res.text();
+  return parseXSyndicationHtml(html, gameId, limit);
+}
+
 export async function fetchOfficialXFeed(options?: {
   apiKey?: string;
   games?: GameId[];
   perGameLimit?: number;
   timeoutMs?: number;
+  preferSyndication?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<XFeedResponse> {
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
+  const preferSyndication = options?.preferSyndication ?? true;
   const nowMs = Date.now();
 
-  if (!apiKey) {
+  if (!apiKey && !preferSyndication) {
     return {
       configured: false,
       cached: false,
@@ -384,6 +526,30 @@ export async function fetchOfficialXFeed(options?: {
 
   const settled = await Promise.allSettled(
     targetGames.map(async (gameId) => {
+      // 1. Coba X Public Syndication lebih dulu ($0, tanpa API key, tanpa kuota Monid)
+      if (preferSyndication) {
+        try {
+          const syndPosts = await fetchFromXSyndication(
+            gameId,
+            requestLimit,
+            fetchImpl
+          );
+          if (syndPosts.length > 0) {
+            return { gameId, posts: syndPosts };
+          }
+        } catch (syndErr) {
+          // Lanjut fallback ke Monid jika apiKey tersedia
+          if (!apiKey) {
+            throw syndErr;
+          }
+        }
+      }
+
+      if (!apiKey) {
+        return { gameId, posts: [] as XPostItem[] };
+      }
+
+      // 2. Fallback ke Monid /free/x/search ($0 Free)
       const query = buildXSearchQuery(gameId);
       const raw = await callMonidFreeXSearch(
         query,
