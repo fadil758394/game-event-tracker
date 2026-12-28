@@ -4,6 +4,7 @@ import {
   FacebookPostItem,
   fetchOfficialFacebookFeed,
 } from '../../../src/lib/monidFacebook';
+import { XPostItem, fetchOfficialXFeed } from '../../../src/lib/monidX';
 import {
   YoutubeVideoItem,
   fetchOfficialYoutubeFeed,
@@ -13,10 +14,15 @@ import { GameId } from '../../../src/types/event';
 const SOCIAL_FEEDS_COLLECTION = 'social_feeds';
 const CALL_DELAY_MS = 1_500;
 /**
- * Jeda minimal sinkronisasi Facebook (5,5 jam agar pas dengan cron 2-jam -> jalan tiap 6 jam / 4x sehari).
- * Hemat saldo Monid Litescrape: 4 game x 4x/hari = 16 call/hari (~416 hari dari kredit gratis $1).
+ * Jeda minimal sinkronisasi X JP (3,5 jam agar pas dengan cron 2-jam -> jalan tiap 4 jam / 6x sehari).
+ * Monid Crawl4AI /x/user-tweets: 4 game x 6x/hari = 24 call/hari ($0.00312/hari).
  */
-const FB_MIN_SYNC_INTERVAL_MS = 5.5 * 60 * 60 * 1000;
+const X_MIN_SYNC_INTERVAL_MS = 3.5 * 60 * 60 * 1000;
+/**
+ * Jeda minimal sinkronisasi Facebook ID (23,5 jam agar pas dengan cron 2-jam -> jalan tiap 24 jam / 1x sehari).
+ * Monid Litescrape /facebook/page-posts: 4 game x 1x/hari = 4 call/hari ($0.0006/hari).
+ */
+const FB_MIN_SYNC_INTERVAL_MS = 23.5 * 60 * 60 * 1000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -64,7 +70,7 @@ function sortByPublishedDesc<T extends { publishedAt: string | null }>(
 
 async function readExistingFeedDoc<T>(
   db: Firestore | null,
-  docId: 'youtube' | 'facebook'
+  docId: 'youtube' | 'x' | 'facebook'
 ): Promise<{ items: T[]; fetchedAt: number | null }> {
   if (!db) return { items: [], fetchedAt: null };
   try {
@@ -82,11 +88,17 @@ async function readExistingFeedDoc<T>(
 
 export async function syncSocialFeeds(
   db: Firestore | null,
-  options?: { dryRun?: boolean; apiKey?: string; forceFacebook?: boolean }
+  options?: {
+    dryRun?: boolean;
+    apiKey?: string;
+    forceX?: boolean;
+    forceFacebook?: boolean;
+  }
 ): Promise<void> {
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
   const dryRun = Boolean(options?.dryRun);
 
+  // 1. YouTube Official RSS (tiap 2 jam, $0)
   console.log(
     '\n[Social Feeds] Mulai sinkronisasi YouTube Official RSS (fallback Monid $0)...'
   );
@@ -140,14 +152,82 @@ export async function syncSocialFeeds(
     console.log(`   ↳ [YouTube][DRY RUN] Total video siap simpan: ${mergedYt.length}.`);
   }
 
-  // Sinkronisasi Facebook Official Pages (ID) via Monid Litescrape /facebook/page-posts (tiap 6 jam)
   if (!apiKey) {
     console.log(
-      'ℹ️  [Facebook] MONID_API_KEY tidak tersedia — lewati sinkronisasi Facebook.'
+      'ℹ️  [X & Facebook] MONID_API_KEY tidak tersedia — lewati sinkronisasi X & Facebook.'
     );
     return;
   }
 
+  // 2. X Official JP via Monid Crawl4AI /x/user-tweets (tiap 4 jam)
+  const { items: existingX, fetchedAt: lastXFetchedAt } =
+    await readExistingFeedDoc<XPostItem>(db, 'x');
+
+  if (
+    !options?.forceX &&
+    existingX.length > 0 &&
+    lastXFetchedAt !== null &&
+    Date.now() - lastXFetchedAt < X_MIN_SYNC_INTERVAL_MS
+  ) {
+    const ageHours = ((Date.now() - lastXFetchedAt) / (60 * 60 * 1000)).toFixed(1);
+    console.log(
+      `⏭️  [X JP] Cache masih segar (${ageHours} jam lalu, jeda 4 jam) — lewati agar hemat saldo Monid.`
+    );
+  } else {
+    console.log(
+      '\n[Social Feeds] Mulai sinkronisasi X JP via Monid Crawl4AI (/x/user-tweets)...'
+    );
+
+    const xIncoming: Partial<Record<GameId, XPostItem[]>> = {};
+    const xErrors: Partial<Record<GameId, string>> = {};
+    const xFailed = new Set<GameId>();
+
+    for (const gameId of GAME_ORDER) {
+      const res = await fetchOfficialXFeed({
+        apiKey,
+        games: [gameId],
+        perGameLimit: 8,
+      });
+      if (res.sourceErrors[gameId]) {
+        xErrors[gameId] = res.sourceErrors[gameId];
+        xFailed.add(gameId);
+        console.warn(`⚠️  [X JP][${gameId}] Gagal: ${res.sourceErrors[gameId]}`);
+      } else {
+        xIncoming[gameId] = res.items;
+        console.log(
+          `✅ [X JP][${gameId}] Berhasil mengambil ${res.items.length} postingan terbaru.`
+        );
+      }
+      await sleep(CALL_DELAY_MS);
+    }
+
+    const mergedX = sortByPublishedDesc(
+      mergeItemsByGame(existingX, xIncoming, xFailed)
+    );
+
+    if (!dryRun && db) {
+      const nowMs = Date.now();
+      await db.collection(SOCIAL_FEEDS_COLLECTION).doc('x').set(
+        {
+          feedId: 'x',
+          items: mergedX,
+          fetchedAt: nowMs,
+          sourceErrors: xErrors,
+          updatedAt: Timestamp.fromMillis(nowMs),
+        },
+        { merge: true }
+      );
+      console.log(
+        `   ↳ [X JP] Tersimpan di Firestore (${SOCIAL_FEEDS_COLLECTION}/x): ${mergedX.length} postingan.`
+      );
+    } else {
+      console.log(
+        `   ↳ [X JP][DRY RUN] Total postingan siap simpan: ${mergedX.length}.`
+      );
+    }
+  }
+
+  // 3. Facebook Official Pages (ID) via Monid Litescrape /facebook/page-posts (tiap 24 jam)
   const { items: existingFb, fetchedAt: lastFbFetchedAt } =
     await readExistingFeedDoc<FacebookPostItem>(db, 'facebook');
 
@@ -159,7 +239,7 @@ export async function syncSocialFeeds(
   ) {
     const ageHours = ((Date.now() - lastFbFetchedAt) / (60 * 60 * 1000)).toFixed(1);
     console.log(
-      `⏭️  [Facebook] Cache masih segar (${ageHours} jam lalu, jeda 6 jam) — lewati agar hemat saldo Monid.`
+      `⏭️  [Facebook] Cache masih segar (${ageHours} jam lalu, jeda 24 jam) — lewati agar hemat saldo Monid.`
     );
     return;
   }

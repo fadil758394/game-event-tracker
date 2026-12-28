@@ -1,0 +1,480 @@
+import { GAMES, GAME_ORDER } from '@/lib/games';
+import { GameId } from '@/types/event';
+
+export interface XPostItem {
+  id: string;
+  gameId: GameId;
+  authorName: string;
+  authorHandle: string;
+  profileUrl: string;
+  text: string;
+  url: string;
+  imageUrl: string | null;
+  publishedAt: string | null;
+  likes: number | null;
+  retweets: number | null;
+  replies: number | null;
+  views: number | null;
+}
+
+export interface XFeedResponse {
+  configured: boolean;
+  cached: boolean;
+  fetchedAt: number;
+  items: XPostItem[];
+  sourceErrors: Partial<Record<GameId, string>>;
+  savedToFirestore?: boolean;
+}
+
+export interface OfficialXAccountConfig {
+  handle: string;
+  displayName: string;
+  profileUrl: string;
+}
+
+export const OFFICIAL_X_ACCOUNTS: Record<GameId, OfficialXAccountConfig> = {
+  genshin: {
+    handle: GAMES.genshin.xHandle,
+    displayName: '原神（Genshin）公式',
+    profileUrl: GAMES.genshin.xProfileUrl,
+  },
+  hsr: {
+    handle: GAMES.hsr.xHandle,
+    displayName: '崩壊：スターレイル',
+    profileUrl: GAMES.hsr.xProfileUrl,
+  },
+  endfield: {
+    handle: GAMES.endfield.xHandle,
+    displayName: 'アークナイツ：エンドフィールド',
+    profileUrl: GAMES.endfield.xProfileUrl,
+  },
+  silver_palace: {
+    handle: GAMES.silver_palace.xHandle,
+    displayName: '白銀の城【公式】',
+    profileUrl: GAMES.silver_palace.xProfileUrl,
+  },
+};
+
+const MONID_RUN_URL = 'https://api.monid.ai/v1/run';
+// Crawl4AI /x/user-tweets berharga $0.00013 per call; maxCost menjaga batas aman saldo
+const CRAWL4AI_MAX_COST_USD = 0.005;
+
+function toNumberOrNull(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const cleaned = value.replace(/[,\s]/g, '');
+    const parsed = Number(cleaned);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function parseRelativeTimeMs(text: string, nowMs: number): number | null {
+  const lower = text.trim().toLowerCase();
+  if (!lower) return null;
+  if (lower === 'just now' || lower === 'now') return nowMs;
+  if (lower.startsWith('yesterday')) return nowMs - 24 * 60 * 60 * 1000;
+  const m = lower.match(
+    /^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)\b/
+  );
+  if (!m) return null;
+  const qty = Number(m[1]);
+  const unit = m[2];
+  if (!Number.isFinite(qty) || qty < 0) return null;
+  if (unit.startsWith('s')) return nowMs - qty * 1000;
+  if (unit.startsWith('m')) return nowMs - qty * 60 * 1000;
+  if (unit.startsWith('h')) return nowMs - qty * 60 * 60 * 1000;
+  if (unit.startsWith('d')) return nowMs - qty * 24 * 60 * 60 * 1000;
+  if (unit.startsWith('w')) return nowMs - qty * 7 * 24 * 60 * 60 * 1000;
+  return null;
+}
+
+function normalizeTimestamp(
+  value: unknown,
+  nowMs: number = Date.now()
+): string | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    const ms = value < 1e12 ? value * 1000 : value;
+    const d = new Date(ms);
+    return Number.isFinite(d.getTime()) ? d.toISOString() : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^\d{9,13}$/.test(trimmed)) {
+      return normalizeTimestamp(Number(trimmed), nowMs);
+    }
+    const relMs = parseRelativeTimeMs(trimmed, nowMs);
+    if (relMs !== null) {
+      return new Date(relMs).toISOString();
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+    return trimmed;
+  }
+  return null;
+}
+
+function extractTweetIdFromUrl(url: string): string | null {
+  const m = url.match(/\/status(?:es)?\/(\d+)/i);
+  return m ? m[1] : null;
+}
+
+function extractImageUrl(raw: Record<string, unknown>): string | null {
+  const direct =
+    (typeof raw.imageUrl === 'string' && raw.imageUrl.trim()) ||
+    (typeof raw.image_url === 'string' && raw.image_url.trim()) ||
+    (typeof raw.thumbnail === 'string' && raw.thumbnail.trim()) ||
+    (typeof raw.thumbnailUrl === 'string' && raw.thumbnailUrl.trim()) ||
+    (typeof raw.media_url_https === 'string' && raw.media_url_https.trim()) ||
+    null;
+  if (direct && /^https?:\/\//i.test(direct)) return direct;
+
+  const pickFromObj = (obj: unknown): string | null => {
+    if (typeof obj === 'string' && /^https?:\/\//i.test(obj.trim())) {
+      return obj.trim();
+    }
+    if (!obj || typeof obj !== 'object') return null;
+    const m = obj as Record<string, unknown>;
+    const candidates = [
+      m.media_url_https,
+      m.media_url,
+      m.preview_image_url,
+      m.thumbnail_url,
+      m.thumbnail,
+      m.image_url,
+      m.imageUrl,
+      m.url,
+      m.src,
+    ];
+    for (const c of candidates) {
+      if (typeof c === 'string' && /^https?:\/\//i.test(c.trim())) {
+        return c.trim();
+      }
+    }
+    return null;
+  };
+
+  const mediaCandidates = [raw.media, raw.photos, raw.images, raw.attachments];
+  for (const media of mediaCandidates) {
+    if (Array.isArray(media)) {
+      for (const item of media) {
+        const found = pickFromObj(item);
+        if (found) return found;
+      }
+    } else if (media && typeof media === 'object') {
+      const found = pickFromObj(media);
+      if (found) return found;
+      const obj = media as Record<string, unknown>;
+      const nested = obj.photos ?? obj.images ?? obj.videos ?? obj.items;
+      if (Array.isArray(nested)) {
+        for (const item of nested) {
+          const nestedFound = pickFromObj(item);
+          if (nestedFound) return nestedFound;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+export function sortXPostsDesc(items: XPostItem[]): XPostItem[] {
+  return [...items].sort((a, b) => {
+    const ta = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
+    const tb = b.publishedAt ? Date.parse(b.publishedAt) : NaN;
+    if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;
+    if (Number.isFinite(tb)) return 1;
+    if (Number.isFinite(ta)) return -1;
+    return 0;
+  });
+}
+
+export function formatCompactXCount(value: number | null): string | null {
+  if (value === null || !Number.isFinite(value) || value < 0) return null;
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  return String(Math.round(value));
+}
+
+export function normalizeCrawl4AiXTweets(
+  rawOutput: unknown,
+  gameId: GameId
+): XPostItem[] {
+  const cfg = OFFICIAL_X_ACCOUNTS[gameId];
+  let list: unknown[] = [];
+
+  if (Array.isArray(rawOutput)) {
+    list = rawOutput;
+  } else if (rawOutput && typeof rawOutput === 'object') {
+    const obj = rawOutput as Record<string, unknown>;
+    const candidate =
+      obj.tweets ?? obj.posts ?? obj.items ?? obj.results ?? obj.data;
+    if (Array.isArray(candidate)) {
+      list = candidate;
+    }
+  }
+
+  const out: XPostItem[] = [];
+  const seen = new Set<string>();
+
+  for (const row of list) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+
+    const rawUrl =
+      (typeof r.url === 'string' && r.url.trim()) ||
+      (typeof r.tweet_url === 'string' && r.tweet_url.trim()) ||
+      (typeof r.permalink === 'string' && r.permalink.trim()) ||
+      '';
+
+    const rawId =
+      (typeof r.id === 'string' && r.id.trim()) ||
+      (typeof r.id === 'number' && String(r.id)) ||
+      (typeof r.id_str === 'string' && r.id_str.trim()) ||
+      (typeof r.tweet_id === 'string' && r.tweet_id.trim()) ||
+      (typeof r.tweet_id === 'number' && String(r.tweet_id)) ||
+      (rawUrl ? extractTweetIdFromUrl(rawUrl) : null) ||
+      '';
+
+    if (!rawId || seen.has(rawId)) continue;
+    seen.add(rawId);
+
+    const text =
+      (typeof r.text === 'string' && r.text.trim()) ||
+      (typeof r.full_text === 'string' && r.full_text.trim()) ||
+      (typeof r.content === 'string' && r.content.trim()) ||
+      (typeof r.caption === 'string' && r.caption.trim()) ||
+      '';
+
+    const imageUrl = extractImageUrl(r);
+    if (!text && !imageUrl && !rawUrl) continue;
+
+    const authorObj =
+      r.author && typeof r.author === 'object'
+        ? (r.author as Record<string, unknown>)
+        : r.user && typeof r.user === 'object'
+          ? (r.user as Record<string, unknown>)
+          : null;
+
+    const authorName =
+      (typeof authorObj?.name === 'string' && authorObj.name.trim()) ||
+      (typeof r.author_name === 'string' && r.author_name.trim()) ||
+      cfg.displayName;
+
+    const authorHandle = (
+      (typeof authorObj?.username === 'string' && authorObj.username.trim()) ||
+      (typeof authorObj?.screen_name === 'string' &&
+        authorObj.screen_name.trim()) ||
+      (typeof r.username === 'string' && r.username.trim()) ||
+      cfg.handle
+    ).replace(/^@/, '');
+
+    const publishedAt = normalizeTimestamp(
+      r.created_at ??
+        r.createdAt ??
+        r.published_at ??
+        r.publishedAt ??
+        r.posted_at ??
+        r.postedAt ??
+        r.timestamp ??
+        r.time ??
+        r.date
+    );
+
+    const metrics =
+      r.metrics && typeof r.metrics === 'object'
+        ? (r.metrics as Record<string, unknown>)
+        : r.public_metrics && typeof r.public_metrics === 'object'
+          ? (r.public_metrics as Record<string, unknown>)
+          : null;
+
+    const likes = toNumberOrNull(
+      r.likes ?? r.like_count ?? r.favorite_count ?? metrics?.likes ?? metrics?.like_count
+    );
+    const retweets = toNumberOrNull(
+      r.retweets ??
+        r.retweet_count ??
+        r.reposts ??
+        metrics?.retweets ??
+        metrics?.retweet_count
+    );
+    const replies = toNumberOrNull(
+      r.replies ?? r.reply_count ?? metrics?.replies ?? metrics?.reply_count
+    );
+    const views = toNumberOrNull(
+      r.views ?? r.view_count ?? metrics?.views ?? metrics?.impression_count
+    );
+
+    const tweetUrl =
+      rawUrl ||
+      `https://x.com/${encodeURIComponent(authorHandle)}/status/${encodeURIComponent(rawId)}`;
+
+    out.push({
+      id: rawId,
+      gameId,
+      authorName,
+      authorHandle,
+      profileUrl: cfg.profileUrl,
+      text: text || 'Postingan media resmi',
+      url: tweetUrl,
+      imageUrl,
+      publishedAt,
+      likes,
+      retweets,
+      replies,
+      views,
+    });
+  }
+
+  return sortXPostsDesc(out);
+}
+
+async function runMonidCrawl4AiX(
+  username: string,
+  limit: number,
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<unknown> {
+  const params = { username, limit };
+
+  const attempt = async (mode: 'body' | 'queryParams') => {
+    const res = await fetchImpl(MONID_RUN_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        provider: 'crawl4ai',
+        endpoint: '/x/user-tweets',
+        maxCost: CRAWL4AI_MAX_COST_USD,
+        input: mode === 'body' ? { body: params } : { queryParams: params },
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('MONID_API_KEY tidak valid atau kedaluwarsa.');
+    }
+
+    if (res.status === 402) {
+      throw new Error('Saldo wallet Monid habis. Top-up saldo di app.monid.ai.');
+    }
+
+    if (res.status === 429) {
+      throw new Error('Rate limit Monid tercapai. Coba lagi beberapa menit lagi.');
+    }
+
+    if (res.status === 404) {
+      return { status: 404, output: [] };
+    }
+
+    const json = (await res.json()) as {
+      output?: unknown;
+      data?: unknown;
+      status?: string;
+      message?: string;
+      error?: string;
+    };
+
+    if (json.status === 'BLOCKED') {
+      throw new Error(
+        'Permintaan diblokir oleh batas biaya Monid. Periksa pengaturan budget di app.monid.ai.'
+      );
+    }
+
+    if (!res.ok) {
+      return {
+        status: res.status,
+        error: json.message || json.error || `Monid HTTP ${res.status}`,
+      };
+    }
+
+    return {
+      status: res.status,
+      output: json.output ?? json.data ?? [],
+    };
+  };
+
+  // Crawl4AI di Monid memakai input.body; jika 400 (validation) otomatis coba input.queryParams ($0 biaya)
+  const first = await attempt('body');
+  if ('output' in first && first.status !== 404) {
+    return first.output;
+  }
+
+  if (first.status === 400) {
+    const second = await attempt('queryParams');
+    if ('output' in second) {
+      return second.output;
+    }
+    throw new Error(second.error ?? 'Monid Crawl4AI HTTP 400');
+  }
+
+  if ('error' in first && first.error) {
+    throw new Error(first.error);
+  }
+
+  return [];
+}
+
+export async function fetchOfficialXFeed(options?: {
+  apiKey?: string;
+  games?: GameId[];
+  perGameLimit?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<XFeedResponse> {
+  const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
+  const games = options?.games?.length ? options.games : GAME_ORDER;
+  const perGameLimit = options?.perGameLimit ?? 8;
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const fetchedAt = Date.now();
+
+  if (!apiKey) {
+    return {
+      configured: false,
+      cached: false,
+      fetchedAt,
+      items: [],
+      sourceErrors: {},
+    };
+  }
+
+  const allItems: XPostItem[] = [];
+  const sourceErrors: Partial<Record<GameId, string>> = {};
+
+  await Promise.all(
+    games.map(async (gameId) => {
+      const cfg = OFFICIAL_X_ACCOUNTS[gameId];
+      try {
+        const raw = await runMonidCrawl4AiX(
+          cfg.handle,
+          Math.max(10, perGameLimit),
+          apiKey,
+          fetchImpl
+        );
+        const posts = normalizeCrawl4AiXTweets(raw, gameId);
+        if (posts.length === 0) {
+          sourceErrors[gameId] =
+            'Tidak ada postingan X terbaru yang terbaca dari akun ini.';
+        } else {
+          allItems.push(...posts.slice(0, perGameLimit));
+        }
+      } catch (err) {
+        sourceErrors[gameId] =
+          err instanceof Error ? err.message : 'Gagal mengambil feed X.';
+      }
+    })
+  );
+
+  return {
+    configured: true,
+    cached: false,
+    fetchedAt,
+    items: sortXPostsDesc(allItems),
+    sourceErrors,
+  };
+}
