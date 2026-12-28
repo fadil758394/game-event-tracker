@@ -71,8 +71,8 @@ test('fetchOfficialFacebookFeed uses litescrape /facebook/page-posts and falls b
     // Simulasi 400 pada query untuk SilverPalaceID agar fallback ke body
     if (
       parsed.endpoint === '/facebook/page-posts' &&
-      'query' in parsed.input &&
-      (parsed.input.query as { handle?: string }).handle === 'SilverPalaceID'
+      'queryParams' in parsed.input &&
+      (parsed.input.queryParams as { handle?: string }).handle === 'SilverPalaceID'
     ) {
       return new Response(JSON.stringify({ message: 'Use body' }), {
         status: 400,
@@ -83,7 +83,7 @@ test('fetchOfficialFacebookFeed uses litescrape /facebook/page-posts and falls b
     // Simulasi /page-posts kosong untuk numeric ID Endfield agar fallback ke /profile-posts
     if (
       parsed.endpoint === '/facebook/page-posts' &&
-      (parsed.input.query as { handle?: string } | undefined)?.handle ===
+      (parsed.input.queryParams as { handle?: string } | undefined)?.handle ===
         OFFICIAL_FACEBOOK_PAGES.endfield.handle
     ) {
       return new Response(JSON.stringify({ output: { posts: [] } }), {

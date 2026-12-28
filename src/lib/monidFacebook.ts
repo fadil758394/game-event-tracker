@@ -302,7 +302,7 @@ async function runMonidLitescrape(
   apiKey: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<unknown> {
-  const attempt = async (mode: 'query' | 'body') => {
+  const attempt = async (mode: 'queryParams' | 'body') => {
     const res = await fetchImpl(MONID_RUN_URL, {
       method: 'POST',
       headers: {
@@ -314,7 +314,7 @@ async function runMonidLitescrape(
         provider: 'litescrape',
         endpoint,
         maxCost: LITESCRAPE_MAX_COST_USD,
-        input: mode === 'query' ? { query: params } : { body: params },
+        input: mode === 'queryParams' ? { queryParams: params } : { body: params },
       }),
       signal: AbortSignal.timeout(60_000),
     });
@@ -363,8 +363,8 @@ async function runMonidLitescrape(
     };
   };
 
-  // Litescrape di Monid menerima parameter lewat query; jika 400 (validation) otomatis coba body ($0 biaya)
-  const first = await attempt('query');
+  // Litescrape di Monid menerima parameter lewat input.queryParams; jika 400 (validation) otomatis coba body ($0 biaya)
+  const first = await attempt('queryParams');
   if ('output' in first && first.status !== 404) {
     return first.output;
   }
@@ -409,39 +409,41 @@ export async function fetchOfficialFacebookFeed(options?: {
   const allItems: FacebookPostItem[] = [];
   const sourceErrors: Partial<Record<GameId, string>> = {};
 
-  for (const gameId of games) {
-    const cfg = OFFICIAL_FACEBOOK_PAGES[gameId];
-    try {
-      const raw = await runMonidLitescrape(
-        '/facebook/page-posts',
-        { handle: cfg.handle },
-        apiKey,
-        fetchImpl
-      );
-      let posts = normalizeLitescrapeFacebookPosts(raw, gameId);
-
-      // Fallback khusus halaman berformat profile.php?id=... jika /page-posts kosong
-      if (posts.length === 0 && cfg.isNumericId) {
-        const fallbackRaw = await runMonidLitescrape(
-          '/facebook/profile-posts',
-          { url: cfg.pageUrl, page_id: cfg.handle },
+  await Promise.all(
+    games.map(async (gameId) => {
+      const cfg = OFFICIAL_FACEBOOK_PAGES[gameId];
+      try {
+        const raw = await runMonidLitescrape(
+          '/facebook/page-posts',
+          { handle: cfg.handle },
           apiKey,
           fetchImpl
         );
-        posts = normalizeLitescrapeFacebookPosts(fallbackRaw, gameId);
-      }
+        let posts = normalizeLitescrapeFacebookPosts(raw, gameId);
 
-      if (posts.length === 0) {
+        // Fallback khusus halaman berformat profile.php?id=... jika /page-posts kosong
+        if (posts.length === 0 && cfg.isNumericId) {
+          const fallbackRaw = await runMonidLitescrape(
+            '/facebook/profile-posts',
+            { url: cfg.pageUrl, page_id: cfg.handle },
+            apiKey,
+            fetchImpl
+          );
+          posts = normalizeLitescrapeFacebookPosts(fallbackRaw, gameId);
+        }
+
+        if (posts.length === 0) {
+          sourceErrors[gameId] =
+            'Tidak ada postingan publik yang terbaca dari halaman ini.';
+        } else {
+          allItems.push(...posts.slice(0, perGameLimit));
+        }
+      } catch (err) {
         sourceErrors[gameId] =
-          'Tidak ada postingan publik yang terbaca dari halaman ini.';
-      } else {
-        allItems.push(...posts.slice(0, perGameLimit));
+          err instanceof Error ? err.message : 'Gagal mengambil feed Facebook.';
       }
-    } catch (err) {
-      sourceErrors[gameId] =
-        err instanceof Error ? err.message : 'Gagal mengambil feed Facebook.';
-    }
-  }
+    })
+  );
 
   return {
     configured: true,

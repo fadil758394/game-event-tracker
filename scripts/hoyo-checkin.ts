@@ -142,7 +142,13 @@ async function main() {
     console.log(`   ${statusIcon(r.status)} [${r.gameLabel}] ${r.message}`);
   }
 
-  await notifyResults(results);
+  const allAlreadyClaimed =
+    results.length > 0 && results.every((r) => r.status === 'already_claimed');
+  if (allAlreadyClaimed) {
+    console.log('   ℹ️ Semua game sudah di-check-in hari ini — lewati notifikasi duplikat.');
+  } else {
+    await notifyResults(results);
+  }
 
   const authFailed = results.every((r) => r.status === 'auth_error');
   if (authFailed) {
