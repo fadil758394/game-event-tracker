@@ -6,6 +6,7 @@ import {
   XFeedResponse,
   XPostItem,
   fetchOfficialXFeed,
+  isOfficialXPostForGame,
   sortXPostsDesc,
 } from '@/lib/monidX';
 import { GameId } from '@/types/event';
@@ -31,7 +32,9 @@ function mergeByGame(
     const useIncoming = !sourceErrors[gameId] && incomingForGame.length > 0;
     const source = useIncoming
       ? incomingForGame
-      : existingItems.filter((i) => i.gameId === gameId);
+      : existingItems.filter(
+          (i) => i.gameId === gameId && isOfficialXPostForGame(i, gameId)
+        );
 
     for (const item of source) {
       const key = `${gameId}:${item.id}`;

@@ -18,6 +18,7 @@ import {
   XFeedResponse,
   XPostItem,
   formatCompactXCount,
+  isOfficialXPostForGame,
 } from '@/lib/monidX';
 import { formatWibDateTime } from '@/lib/time';
 import { GameId } from '@/types/event';
@@ -100,7 +101,9 @@ export function OfficialXFeed({
           if (snap.exists()) {
             const data = snap.data();
             const syncedItems = Array.isArray(data.items)
-              ? (data.items as XPostItem[])
+              ? (data.items as XPostItem[]).filter((item) =>
+                  isOfficialXPostForGame(item)
+                )
               : [];
             if (syncedItems.length > 0) {
               setFromFirestore(true);
@@ -163,6 +166,7 @@ export function OfficialXFeed({
   const filteredItems = useMemo(() => {
     return items.filter((post) => {
       if (!selectedGames.includes(post.gameId)) return false;
+      if (!isOfficialXPostForGame(post)) return false;
       if (activeGameFilter !== 'all' && post.gameId !== activeGameFilter) {
         return false;
       }

@@ -4,7 +4,11 @@ import {
   FacebookPostItem,
   fetchOfficialFacebookFeed,
 } from '../../../src/lib/monidFacebook';
-import { XPostItem, fetchOfficialXFeed } from '../../../src/lib/monidX';
+import {
+  XPostItem,
+  fetchOfficialXFeed,
+  isOfficialXPostForGame,
+} from '../../../src/lib/monidX';
 import {
   YoutubeVideoItem,
   fetchOfficialYoutubeFeed,
@@ -160,8 +164,9 @@ export async function syncSocialFeeds(
   }
 
   // 2. X Official JP via Monid Crawl4AI /x/user-tweets (tiap 4 jam)
-  const { items: existingX, fetchedAt: lastXFetchedAt } =
+  const { items: rawExistingX, fetchedAt: lastXFetchedAt } =
     await readExistingFeedDoc<XPostItem>(db, 'x');
+  const existingX = rawExistingX.filter((item) => isOfficialXPostForGame(item));
 
   if (
     !options?.forceX &&

@@ -122,15 +122,55 @@ function extractTweetIdFromUrl(url: string): string | null {
   return m ? m[1] : null;
 }
 
+function extractHandleFromUrl(url: string): string | null {
+  const m = url.match(/(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,30})\/status/i);
+  if (!m) return null;
+  const h = m[1];
+  if (h.toLowerCase() === 'i' || h.toLowerCase() === 'web') return null;
+  return h;
+}
+
+/**
+ * Memastikan tweet benar-benar berasal dari akun JP resmi game terkait
+ * (menolak akun bahasa lain seperti @honkaistarrail EN atau @honkaisr_id).
+ */
+export function isOfficialXPostForGame(
+  post: Pick<XPostItem, 'gameId' | 'authorHandle' | 'url'>,
+  gameId: GameId = post.gameId
+): boolean {
+  const expected = OFFICIAL_X_ACCOUNTS[gameId]?.handle.toLowerCase();
+  if (!expected) return false;
+
+  const handle = (post.authorHandle || '').trim().replace(/^@/, '').toLowerCase();
+  if (!handle || handle !== expected) {
+    return false;
+  }
+
+  const urlHandle = post.url ? extractHandleFromUrl(post.url) : null;
+  if (urlHandle && urlHandle.toLowerCase() !== expected) {
+    return false;
+  }
+
+  return true;
+}
+
 function extractImageUrl(raw: Record<string, unknown>): string | null {
-  const direct =
-    (typeof raw.imageUrl === 'string' && raw.imageUrl.trim()) ||
-    (typeof raw.image_url === 'string' && raw.image_url.trim()) ||
-    (typeof raw.thumbnail === 'string' && raw.thumbnail.trim()) ||
-    (typeof raw.thumbnailUrl === 'string' && raw.thumbnailUrl.trim()) ||
-    (typeof raw.media_url_https === 'string' && raw.media_url_https.trim()) ||
-    null;
-  if (direct && /^https?:\/\//i.test(direct)) return direct;
+  const directCandidates = [
+    raw.imageUrl,
+    raw.image_url,
+    raw.thumbnail,
+    raw.thumbnailUrl,
+    raw.thumbnail_url,
+    raw.video_thumbnail,
+    raw.media_url_https,
+    raw.media_url,
+    raw.photo_url,
+  ];
+  for (const c of directCandidates) {
+    if (typeof c === 'string' && /^https?:\/\//i.test(c.trim())) {
+      return c.trim();
+    }
+  }
 
   const pickFromObj = (obj: unknown): string | null => {
     if (typeof obj === 'string' && /^https?:\/\//i.test(obj.trim())) {
@@ -143,9 +183,11 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
       m.media_url,
       m.preview_image_url,
       m.thumbnail_url,
+      m.thumbnailUrl,
       m.thumbnail,
       m.image_url,
       m.imageUrl,
+      m.photo_url,
       m.url,
       m.src,
     ];
@@ -157,7 +199,26 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
     return null;
   };
 
-  const mediaCandidates = [raw.media, raw.photos, raw.images, raw.attachments];
+  const entities =
+    raw.entities && typeof raw.entities === 'object'
+      ? (raw.entities as Record<string, unknown>)
+      : null;
+  const extEntities =
+    raw.extended_entities && typeof raw.extended_entities === 'object'
+      ? (raw.extended_entities as Record<string, unknown>)
+      : null;
+
+  const mediaCandidates = [
+    raw.media_urls,
+    raw.image_urls,
+    raw.media,
+    raw.photos,
+    raw.images,
+    raw.attachments,
+    extEntities?.media,
+    entities?.media,
+  ];
+
   for (const media of mediaCandidates) {
     if (Array.isArray(media)) {
       for (const item of media) {
@@ -168,7 +229,8 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
       const found = pickFromObj(media);
       if (found) return found;
       const obj = media as Record<string, unknown>;
-      const nested = obj.photos ?? obj.images ?? obj.videos ?? obj.items;
+      const nested =
+        obj.photos ?? obj.images ?? obj.videos ?? obj.items ?? obj.urls;
       if (Array.isArray(nested)) {
         for (const item of nested) {
           const nestedFound = pickFromObj(item);
@@ -204,14 +266,16 @@ export function normalizeCrawl4AiXTweets(
   gameId: GameId
 ): XPostItem[] {
   const cfg = OFFICIAL_X_ACCOUNTS[gameId];
+  const expectedHandleLower = cfg.handle.toLowerCase();
   let list: unknown[] = [];
 
   if (Array.isArray(rawOutput)) {
     list = rawOutput;
   } else if (rawOutput && typeof rawOutput === 'object') {
     const obj = rawOutput as Record<string, unknown>;
+    // Crawl4AI /x/user-tweets mengembalikan array di field `rows`
     const candidate =
-      obj.tweets ?? obj.posts ?? obj.items ?? obj.results ?? obj.data;
+      obj.rows ?? obj.tweets ?? obj.posts ?? obj.items ?? obj.results ?? obj.data;
     if (Array.isArray(candidate)) {
       list = candidate;
     }
@@ -260,20 +324,43 @@ export function normalizeCrawl4AiXTweets(
           : null;
 
     const authorName =
-      (typeof authorObj?.name === 'string' && authorObj.name.trim()) ||
       (typeof r.author_name === 'string' && r.author_name.trim()) ||
+      (typeof r.authorName === 'string' && r.authorName.trim()) ||
+      (typeof authorObj?.name === 'string' && authorObj.name.trim()) ||
       cfg.displayName;
 
-    const authorHandle = (
+    const rawAuthorHandle =
+      (typeof r.author === 'string' && r.author.trim()) ||
+      (typeof r.author_handle === 'string' && r.author_handle.trim()) ||
+      (typeof r.authorHandle === 'string' && r.authorHandle.trim()) ||
       (typeof authorObj?.username === 'string' && authorObj.username.trim()) ||
       (typeof authorObj?.screen_name === 'string' &&
         authorObj.screen_name.trim()) ||
       (typeof r.username === 'string' && r.username.trim()) ||
-      cfg.handle
-    ).replace(/^@/, '');
+      (rawUrl ? extractHandleFromUrl(rawUrl) : null) ||
+      cfg.handle;
+
+    const authorHandle = rawAuthorHandle.replace(/^@/, '');
+
+    // Tolak tweet dari akun bahasa lain / bukan akun resmi JP yang diminta
+    if (authorHandle.toLowerCase() !== expectedHandleLower) {
+      continue;
+    }
+
+    const urlHandle = rawUrl ? extractHandleFromUrl(rawUrl) : null;
+    if (urlHandle && urlHandle.toLowerCase() !== expectedHandleLower) {
+      continue;
+    }
+
+    // Tolak retweet dari akun bahasa lain (mis. RT @honkaistarrail)
+    const rtMatch = text.match(/^RT\s+@([A-Za-z0-9_]+)/i);
+    if (rtMatch && rtMatch[1].toLowerCase() !== expectedHandleLower) {
+      continue;
+    }
 
     const publishedAt = normalizeTimestamp(
-      r.created_at ??
+      r.created ??
+        r.created_at ??
         r.createdAt ??
         r.published_at ??
         r.publishedAt ??
@@ -295,9 +382,10 @@ export function normalizeCrawl4AiXTweets(
       r.likes ?? r.like_count ?? r.favorite_count ?? metrics?.likes ?? metrics?.like_count
     );
     const retweets = toNumberOrNull(
-      r.retweets ??
+      r.reposts ??
+        r.retweets ??
         r.retweet_count ??
-        r.reposts ??
+        metrics?.reposts ??
         metrics?.retweets ??
         metrics?.retweet_count
     );

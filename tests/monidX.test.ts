@@ -111,3 +111,34 @@ test('formatCompactXCount formats numbers cleanly', () => {
   assert.equal(formatCompactXCount(4200), '4.2K');
   assert.equal(formatCompactXCount(2_500_000), '2.5M');
 });
+
+test('normalizeCrawl4AiXTweets reads Crawl4AI rows, extracts media_urls, and rejects non-JP HSR handles', () => {
+  const raw = {
+    rows: [
+      {
+        id: '3001',
+        author: 'honkaistarrail',
+        author_name: 'Honkai: Star Rail',
+        text: 'English post that must be rejected',
+        created: '2026-12-28T13:00:00Z',
+        media_urls: ['https://pbs.twimg.com/media/en.jpg'],
+      },
+      {
+        id: '3002',
+        author: '@houkaistarrail',
+        author_name: '崩壊：スターレイル',
+        text: '日本語公式ポスト！',
+        created: '2026-12-28T12:30:00Z',
+        reposts: 1200,
+        media_urls: ['https://pbs.twimg.com/media/jp-photo.jpg'],
+      },
+    ],
+  };
+
+  const items = normalizeCrawl4AiXTweets(raw, 'hsr');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, '3002');
+  assert.equal(items[0].authorHandle, 'houkaistarrail');
+  assert.equal(items[0].imageUrl, 'https://pbs.twimg.com/media/jp-photo.jpg');
+  assert.equal(items[0].retweets, 1200);
+});
