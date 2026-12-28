@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import {
   AtSign,
+  Camera,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -13,6 +14,7 @@ import {
   Tv,
 } from 'lucide-react';
 import { OfficialFacebookFeed } from '@/components/OfficialFacebookFeed';
+import { OfficialInstagramFeed } from '@/components/OfficialInstagramFeed';
 import { OfficialNewsFeed } from '@/components/OfficialNewsFeed';
 import { OfficialXFeed } from '@/components/OfficialXFeed';
 import { OfficialYoutubeFeed } from '@/components/OfficialYoutubeFeed';
@@ -30,7 +32,7 @@ interface XFeedPanelProps {
   onDeletePost: (postId: string) => Promise<void>;
 }
 
-type ActiveSubTab = 'news' | 'x' | 'youtube' | 'facebook' | 'pinned';
+type ActiveSubTab = 'news' | 'x' | 'instagram' | 'youtube' | 'facebook' | 'pinned';
 
 export function XFeedPanel({
   selectedGames,
@@ -86,11 +88,11 @@ export function XFeedPanel({
               id="x-feed-heading"
               className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
             >
-              Berita Resmi, X JP, YouTube, Facebook &amp; Pin X
+              Berita Resmi, X JP, IG, YouTube, Facebook &amp; Pin X
             </h2>
             <p className="text-xs text-slate-400">
-              Feed pengumuman resmi 4 game, postingan X JP (Crawl4AI), video
-              YouTube terbaru (RSS), Facebook ID (Litescrape), &amp; pin post X
+              Feed pengumuman resmi 4 game, X JP (Litescrape), Instagram ($0
+              Monid), YouTube (RSS), Facebook ID (Litescrape), &amp; pin post X
             </p>
           </div>
         </button>
@@ -167,7 +169,7 @@ export function XFeedPanel({
             </div>
           )}
 
-          {/* Sub-tab switcher: Berita Resmi -> X JP -> YT -> FB -> Pin X */}
+          {/* Sub-tab switcher: Berita Resmi -> X JP -> IG -> YT -> FB -> Pin X */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex flex-wrap rounded-xl border border-slate-800 bg-slate-950/80 p-1">
               <button
@@ -195,6 +197,19 @@ export function XFeedPanel({
               >
                 <AtSign className="h-3.5 w-3.5 text-sky-400" />
                 X JP
+              </button>
+              <button
+                id="tab-official-instagram"
+                type="button"
+                onClick={() => setSubTab('instagram')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  subTab === 'instagram'
+                    ? 'bg-slate-800 text-pink-200 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Camera className="h-3.5 w-3.5 text-pink-400" />
+                IG
               </button>
               <button
                 id="tab-official-youtube"
@@ -248,6 +263,11 @@ export function XFeedPanel({
             />
           ) : subTab === 'x' ? (
             <OfficialXFeed
+              selectedGames={selectedGames}
+              searchQuery={searchQuery}
+            />
+          ) : subTab === 'instagram' ? (
+            <OfficialInstagramFeed
               selectedGames={selectedGames}
               searchQuery={searchQuery}
             />

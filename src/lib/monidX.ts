@@ -56,8 +56,8 @@ export const OFFICIAL_X_ACCOUNTS: Record<GameId, OfficialXAccountConfig> = {
 };
 
 const MONID_RUN_URL = 'https://api.monid.ai/v1/run';
-// Crawl4AI /x/user-tweets berharga $0.00013 per call; maxCost menjaga batas aman saldo
-const CRAWL4AI_MAX_COST_USD = 0.005;
+// Litescrape /x/user-posts berharga $0.00015 per call; maxCost menjaga batas aman saldo
+const LITESCRAPE_X_MAX_COST_USD = 0.005;
 
 function toNumberOrNull(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -130,6 +130,16 @@ function extractHandleFromUrl(url: string): string | null {
   return h;
 }
 
+function isRenderableImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  // Jangan pilih URL stream video (.mp4 / .m3u8) sebagai tag <img>
+  if (/\.(mp4|m3u8|webm)(\?|$)/i.test(trimmed)) return false;
+  if (/^https?:\/\/video\.twimg\.com\//i.test(trimmed)) return false;
+  return true;
+}
+
 /**
  * Memastikan tweet benar-benar berasal dari akun JP resmi game terkait
  * (menolak akun bahasa lain seperti @honkaistarrail EN atau @honkaisr_id).
@@ -167,13 +177,13 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
     raw.photo_url,
   ];
   for (const c of directCandidates) {
-    if (typeof c === 'string' && /^https?:\/\//i.test(c.trim())) {
+    if (isRenderableImageUrl(c)) {
       return c.trim();
     }
   }
 
   const pickFromObj = (obj: unknown): string | null => {
-    if (typeof obj === 'string' && /^https?:\/\//i.test(obj.trim())) {
+    if (isRenderableImageUrl(obj)) {
       return obj.trim();
     }
     if (!obj || typeof obj !== 'object') return null;
@@ -192,7 +202,7 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
       m.src,
     ];
     for (const c of candidates) {
-      if (typeof c === 'string' && /^https?:\/\//i.test(c.trim())) {
+      if (isRenderableImageUrl(c)) {
         return c.trim();
       }
     }
@@ -209,9 +219,9 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
       : null;
 
   const mediaCandidates = [
+    raw.media,
     raw.media_urls,
     raw.image_urls,
-    raw.media,
     raw.photos,
     raw.images,
     raw.attachments,
@@ -261,7 +271,7 @@ export function formatCompactXCount(value: number | null): string | null {
   return String(Math.round(value));
 }
 
-export function normalizeCrawl4AiXTweets(
+export function normalizeLitescrapeXPosts(
   rawOutput: unknown,
   gameId: GameId
 ): XPostItem[] {
@@ -273,9 +283,9 @@ export function normalizeCrawl4AiXTweets(
     list = rawOutput;
   } else if (rawOutput && typeof rawOutput === 'object') {
     const obj = rawOutput as Record<string, unknown>;
-    // Crawl4AI /x/user-tweets mengembalikan array di field `rows`
+    // Litescrape /x/user-posts mengembalikan array di field `posts`
     const candidate =
-      obj.rows ?? obj.tweets ?? obj.posts ?? obj.items ?? obj.results ?? obj.data;
+      obj.posts ?? obj.rows ?? obj.tweets ?? obj.items ?? obj.results ?? obj.data;
     if (Array.isArray(candidate)) {
       list = candidate;
     }
@@ -324,18 +334,18 @@ export function normalizeCrawl4AiXTweets(
           : null;
 
     const authorName =
+      (typeof authorObj?.name === 'string' && authorObj.name.trim()) ||
       (typeof r.author_name === 'string' && r.author_name.trim()) ||
       (typeof r.authorName === 'string' && r.authorName.trim()) ||
-      (typeof authorObj?.name === 'string' && authorObj.name.trim()) ||
       cfg.displayName;
 
     const rawAuthorHandle =
-      (typeof r.author === 'string' && r.author.trim()) ||
-      (typeof r.author_handle === 'string' && r.author_handle.trim()) ||
-      (typeof r.authorHandle === 'string' && r.authorHandle.trim()) ||
       (typeof authorObj?.username === 'string' && authorObj.username.trim()) ||
       (typeof authorObj?.screen_name === 'string' &&
         authorObj.screen_name.trim()) ||
+      (typeof r.author === 'string' && r.author.trim()) ||
+      (typeof r.author_handle === 'string' && r.author_handle.trim()) ||
+      (typeof r.authorHandle === 'string' && r.authorHandle.trim()) ||
       (typeof r.username === 'string' && r.username.trim()) ||
       (rawUrl ? extractHandleFromUrl(rawUrl) : null) ||
       cfg.handle;
@@ -359,8 +369,8 @@ export function normalizeCrawl4AiXTweets(
     }
 
     const publishedAt = normalizeTimestamp(
-      r.created ??
-        r.created_at ??
+      r.created_at ??
+        r.created ??
         r.createdAt ??
         r.published_at ??
         r.publishedAt ??
@@ -379,21 +389,27 @@ export function normalizeCrawl4AiXTweets(
           : null;
 
     const likes = toNumberOrNull(
-      r.likes ?? r.like_count ?? r.favorite_count ?? metrics?.likes ?? metrics?.like_count
+      r.like_count ??
+        r.likes ??
+        r.favorite_count ??
+        metrics?.like_count ??
+        metrics?.likes
     );
     const retweets = toNumberOrNull(
-      r.reposts ??
-        r.retweets ??
+      r.repost_count ??
+        r.reposts ??
         r.retweet_count ??
+        r.retweets ??
+        metrics?.repost_count ??
         metrics?.reposts ??
-        metrics?.retweets ??
-        metrics?.retweet_count
+        metrics?.retweet_count ??
+        metrics?.retweets
     );
     const replies = toNumberOrNull(
-      r.replies ?? r.reply_count ?? metrics?.replies ?? metrics?.reply_count
+      r.reply_count ?? r.replies ?? metrics?.reply_count ?? metrics?.replies
     );
     const views = toNumberOrNull(
-      r.views ?? r.view_count ?? metrics?.views ?? metrics?.impression_count
+      r.view_count ?? r.views ?? metrics?.view_count ?? metrics?.views ?? metrics?.impression_count
     );
 
     const tweetUrl =
@@ -420,15 +436,17 @@ export function normalizeCrawl4AiXTweets(
   return sortXPostsDesc(out);
 }
 
-async function runMonidCrawl4AiX(
+// Alias kompatibilitas bila ada impor lama
+export const normalizeCrawl4AiXTweets = normalizeLitescrapeXPosts;
+
+async function runMonidLitescrapeX(
   username: string,
-  limit: number,
   apiKey: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<unknown> {
-  const params = { username, limit };
+  const params = { username };
 
-  const attempt = async (mode: 'body' | 'queryParams') => {
+  const attempt = async (mode: 'queryParams' | 'body') => {
     const res = await fetchImpl(MONID_RUN_URL, {
       method: 'POST',
       headers: {
@@ -437,10 +455,10 @@ async function runMonidCrawl4AiX(
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        provider: 'crawl4ai',
-        endpoint: '/x/user-tweets',
-        maxCost: CRAWL4AI_MAX_COST_USD,
-        input: mode === 'body' ? { body: params } : { queryParams: params },
+        provider: 'litescrape',
+        endpoint: '/x/user-posts',
+        maxCost: LITESCRAPE_X_MAX_COST_USD,
+        input: mode === 'queryParams' ? { queryParams: params } : { body: params },
       }),
       signal: AbortSignal.timeout(60_000),
     });
@@ -488,18 +506,18 @@ async function runMonidCrawl4AiX(
     };
   };
 
-  // Crawl4AI di Monid memakai input.body; jika 400 (validation) otomatis coba input.queryParams ($0 biaya)
-  const first = await attempt('body');
+  // Litescrape GET endpoints di Monid memakai input.queryParams; jika 400 otomatis fallback ke input.body ($0 biaya)
+  const first = await attempt('queryParams');
   if ('output' in first && first.status !== 404) {
     return first.output;
   }
 
   if (first.status === 400) {
-    const second = await attempt('queryParams');
+    const second = await attempt('body');
     if ('output' in second) {
       return second.output;
     }
-    throw new Error(second.error ?? 'Monid Crawl4AI HTTP 400');
+    throw new Error(second.error ?? 'Monid Litescrape HTTP 400');
   }
 
   if ('error' in first && first.error) {
@@ -538,13 +556,8 @@ export async function fetchOfficialXFeed(options?: {
     games.map(async (gameId) => {
       const cfg = OFFICIAL_X_ACCOUNTS[gameId];
       try {
-        const raw = await runMonidCrawl4AiX(
-          cfg.handle,
-          Math.max(10, perGameLimit),
-          apiKey,
-          fetchImpl
-        );
-        const posts = normalizeCrawl4AiXTweets(raw, gameId);
+        const raw = await runMonidLitescrapeX(cfg.handle, apiKey, fetchImpl);
+        const posts = normalizeLitescrapeXPosts(raw, gameId);
         if (posts.length === 0) {
           sourceErrors[gameId] =
             'Tidak ada postingan X terbaru yang terbaca dari akun ini.';

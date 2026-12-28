@@ -271,7 +271,7 @@ export function OfficialXFeed({
             <p className="text-amber-200/80">
               Tambahkan <code className="rounded bg-slate-900 px-1 py-0.5">MONID_API_KEY</code>{' '}
               di <code className="rounded bg-slate-900 px-1 py-0.5">.env.local</code>, Vercel,
-              dan GitHub Secrets agar feed X JP via Monid Crawl4AI bisa ditarik otomatis.
+              dan GitHub Secrets agar feed X JP via Monid Litescrape bisa ditarik otomatis.
             </p>
           </div>
         </div>
