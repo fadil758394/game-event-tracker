@@ -5,11 +5,13 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  Globe,
   Newspaper,
   Pin,
   Plus,
   Tv,
 } from 'lucide-react';
+import { OfficialFacebookFeed } from '@/components/OfficialFacebookFeed';
 import { OfficialNewsFeed } from '@/components/OfficialNewsFeed';
 import { OfficialYoutubeFeed } from '@/components/OfficialYoutubeFeed';
 import { PinXPostModal } from '@/components/PinXPostModal';
@@ -26,7 +28,7 @@ interface XFeedPanelProps {
   onDeletePost: (postId: string) => Promise<void>;
 }
 
-type ActiveSubTab = 'news' | 'youtube' | 'pinned';
+type ActiveSubTab = 'facebook' | 'news' | 'youtube' | 'pinned';
 
 export function XFeedPanel({
   selectedGames,
@@ -37,7 +39,7 @@ export function XFeedPanel({
   onDeletePost,
 }: XFeedPanelProps) {
   const [expanded, setExpanded] = useState(true);
-  const [subTab, setSubTab] = useState<ActiveSubTab>('news');
+  const [subTab, setSubTab] = useState<ActiveSubTab>('facebook');
   const [pinModalOpen, setPinModalOpen] = useState(false);
 
   const visibleGameIds = useMemo(
@@ -74,19 +76,19 @@ export function XFeedPanel({
           className="flex flex-1 items-center gap-2.5 text-left"
           aria-expanded={expanded}
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
-            <Newspaper className="h-4 w-4" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-blue-400">
+            <Globe className="h-4 w-4" />
           </div>
           <div className="min-w-0">
             <h2
               id="x-feed-heading"
               className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
             >
-              Berita Resmi, YouTube &amp; Post X
+              Facebook ID, Berita Resmi, YouTube &amp; Pin X
             </h2>
             <p className="text-xs text-slate-400">
-              Feed pengumuman resmi 4 game (HoYoLAB, Gryphline, Elementa), video
-              YouTube terbaru (RSS), &amp; pin post X penting
+              Postingan Facebook resmi 4 game (via Monid Litescrape), berita
+              resmi, video YouTube terbaru, &amp; pin post X penting
             </p>
           </div>
         </button>
@@ -117,7 +119,7 @@ export function XFeedPanel({
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            aria-label={expanded ? 'Tutup panel Berita Resmi' : 'Buka panel Berita Resmi'}
+            aria-label={expanded ? 'Tutup panel Feed Sosial' : 'Buka panel Feed Sosial'}
             className="inline-flex items-center justify-center rounded-lg border border-slate-800 bg-slate-950/70 p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-slate-100"
           >
             {expanded ? (
@@ -167,6 +169,19 @@ export function XFeedPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex flex-wrap rounded-xl border border-slate-800 bg-slate-950/80 p-1">
               <button
+                id="tab-official-facebook"
+                type="button"
+                onClick={() => setSubTab('facebook')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  subTab === 'facebook'
+                    ? 'bg-slate-800 text-blue-200 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5 text-blue-400" />
+                Facebook ID
+              </button>
+              <button
                 id="tab-official-news"
                 type="button"
                 onClick={() => setSubTab('news')}
@@ -211,7 +226,12 @@ export function XFeedPanel({
             </div>
           </div>
 
-          {subTab === 'news' ? (
+          {subTab === 'facebook' ? (
+            <OfficialFacebookFeed
+              selectedGames={selectedGames}
+              searchQuery={searchQuery}
+            />
+          ) : subTab === 'news' ? (
             <OfficialNewsFeed
               selectedGames={selectedGames}
               searchQuery={searchQuery}
@@ -247,31 +267,31 @@ export function XFeedPanel({
               </div>
 
               {filteredPosts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-5 py-10 text-center">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
-                <Pin className="h-5 w-5" />
-              </div>
-              <div className="max-w-sm space-y-1">
-                <p className="text-sm font-semibold text-slate-200">
-                  Belum ada postingan X yang disematkan
-                </p>
-                <p className="text-xs text-slate-400">
-                  Klik <strong className="text-slate-200">Pin Post X</strong>{' '}
-                  untuk menyimpan link post penting (kode redeem, pengumuman
-                  livestream, atau info maintenance) agar selalu sinkron di PC
-                  &amp; HP.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPinModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Pin Post X Pertama
-              </button>
-            </div>
-          ) : (
+                <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-5 py-10 text-center">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
+                    <Pin className="h-5 w-5" />
+                  </div>
+                  <div className="max-w-sm space-y-1">
+                    <p className="text-sm font-semibold text-slate-200">
+                      Belum ada postingan X yang disematkan
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Klik <strong className="text-slate-200">Pin Post X</strong>{' '}
+                      untuk menyimpan link post penting (kode redeem, pengumuman
+                      livestream, atau info maintenance) agar selalu sinkron di PC
+                      &amp; HP.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPinModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Pin Post X Pertama
+                  </button>
+                </div>
+              ) : (
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {filteredPosts.map((post) => (
                     <XTweetEmbedCard
