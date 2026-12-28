@@ -132,3 +132,27 @@ test('formatCompactCount formats thousands and millions cleanly', () => {
   assert.equal(formatCompactCount(2500), '2.5K');
   assert.equal(formatCompactCount(1_200_000), '1.2M');
 });
+
+test('normalizeLitescrapeFacebookPosts parses relative timestamps and keeps latest media-only posts', () => {
+  const raw = {
+    posts: [
+      {
+        post_id: 'old-pinned',
+        url: 'https://www.facebook.com/SilverPalaceID/posts/old-pinned',
+        text: 'Pinned lama',
+        creation_time: 1700000000,
+      },
+      {
+        post_id: 'latest-rel',
+        url: 'https://www.facebook.com/SilverPalaceID/posts/latest-rel',
+        text: '',
+        time: '2h',
+      },
+    ],
+  };
+
+  const posts = normalizeLitescrapeFacebookPosts(raw, 'silver_palace');
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].id, 'latest-rel');
+  assert.ok(posts[0].publishedAt && Number.isFinite(Date.parse(posts[0].publishedAt)));
+});

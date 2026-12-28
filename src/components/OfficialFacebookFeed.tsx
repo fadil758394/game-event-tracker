@@ -77,7 +77,7 @@ export function OfficialFacebookFeed({
       loadFeedFromApi(false)
         .then((data) => {
           if (cancelled) return;
-          setFromFirestore(false);
+          setFromFirestore(Boolean(data.savedToFirestore));
           setConfigured(Boolean(data.configured));
           setItems(Array.isArray(data.items) ? data.items : []);
           setFetchedAt(data.fetchedAt ?? null);
@@ -144,7 +144,7 @@ export function OfficialFacebookFeed({
     setFetchError(null);
     try {
       const data = await loadFeedFromApi(true);
-      setFromFirestore(false);
+      setFromFirestore(Boolean(data.savedToFirestore));
       setConfigured(Boolean(data.configured));
       setItems(Array.isArray(data.items) ? data.items : []);
       setFetchedAt(data.fetchedAt ?? null);

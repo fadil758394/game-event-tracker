@@ -28,7 +28,7 @@ interface XFeedPanelProps {
   onDeletePost: (postId: string) => Promise<void>;
 }
 
-type ActiveSubTab = 'facebook' | 'news' | 'youtube' | 'pinned';
+type ActiveSubTab = 'news' | 'youtube' | 'facebook' | 'pinned';
 
 export function XFeedPanel({
   selectedGames,
@@ -39,7 +39,7 @@ export function XFeedPanel({
   onDeletePost,
 }: XFeedPanelProps) {
   const [expanded, setExpanded] = useState(true);
-  const [subTab, setSubTab] = useState<ActiveSubTab>('facebook');
+  const [subTab, setSubTab] = useState<ActiveSubTab>('news');
   const [pinModalOpen, setPinModalOpen] = useState(false);
 
   const visibleGameIds = useMemo(
@@ -76,19 +76,19 @@ export function XFeedPanel({
           className="flex flex-1 items-center gap-2.5 text-left"
           aria-expanded={expanded}
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-blue-400">
-            <Globe className="h-4 w-4" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+            <Newspaper className="h-4 w-4" />
           </div>
           <div className="min-w-0">
             <h2
               id="x-feed-heading"
               className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
             >
-              Facebook ID, Berita Resmi, YouTube &amp; Pin X
+              Berita Resmi, YouTube, Facebook &amp; Pin X
             </h2>
             <p className="text-xs text-slate-400">
-              Postingan Facebook resmi 4 game (via Monid Litescrape), berita
-              resmi, video YouTube terbaru, &amp; pin post X penting
+              Feed pengumuman resmi 4 game, video YouTube terbaru (RSS),
+              postingan Facebook ID (Monid), &amp; pin post X penting
             </p>
           </div>
         </button>
@@ -165,22 +165,9 @@ export function XFeedPanel({
             </div>
           )}
 
-          {/* Sub-tab switcher */}
+          {/* Sub-tab switcher: Berita Resmi -> YT -> FB -> Pin X */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex flex-wrap rounded-xl border border-slate-800 bg-slate-950/80 p-1">
-              <button
-                id="tab-official-facebook"
-                type="button"
-                onClick={() => setSubTab('facebook')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  subTab === 'facebook'
-                    ? 'bg-slate-800 text-blue-200 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Globe className="h-3.5 w-3.5 text-blue-400" />
-                Facebook ID
-              </button>
               <button
                 id="tab-official-news"
                 type="button"
@@ -208,6 +195,19 @@ export function XFeedPanel({
                 Video YouTube
               </button>
               <button
+                id="tab-official-facebook"
+                type="button"
+                onClick={() => setSubTab('facebook')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  subTab === 'facebook'
+                    ? 'bg-slate-800 text-blue-200 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5 text-blue-400" />
+                Facebook ID
+              </button>
+              <button
                 id="tab-x-pinned"
                 type="button"
                 onClick={() => setSubTab('pinned')}
@@ -226,18 +226,18 @@ export function XFeedPanel({
             </div>
           </div>
 
-          {subTab === 'facebook' ? (
-            <OfficialFacebookFeed
-              selectedGames={selectedGames}
-              searchQuery={searchQuery}
-            />
-          ) : subTab === 'news' ? (
+          {subTab === 'news' ? (
             <OfficialNewsFeed
               selectedGames={selectedGames}
               searchQuery={searchQuery}
             />
           ) : subTab === 'youtube' ? (
             <OfficialYoutubeFeed
+              selectedGames={selectedGames}
+              searchQuery={searchQuery}
+            />
+          ) : subTab === 'facebook' ? (
+            <OfficialFacebookFeed
               selectedGames={selectedGames}
               searchQuery={searchQuery}
             />

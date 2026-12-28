@@ -176,7 +176,7 @@ export async function syncSocialFeeds(
     const res = await fetchOfficialFacebookFeed({
       apiKey,
       games: [gameId],
-      perGameLimit: 5,
+      perGameLimit: 8,
     });
     if (res.sourceErrors[gameId]) {
       fbErrors[gameId] = res.sourceErrors[gameId];

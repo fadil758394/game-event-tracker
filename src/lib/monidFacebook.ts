@@ -21,6 +21,7 @@ export interface FacebookFeedResponse {
   fetchedAt: number;
   items: FacebookPostItem[];
   sourceErrors: Partial<Record<GameId, string>>;
+  savedToFirestore?: boolean;
 }
 
 export interface OfficialFacebookPageConfig {
@@ -68,7 +69,40 @@ function toNumberOrNull(value: unknown): number | null {
   return null;
 }
 
-function normalizeTimestamp(value: unknown): string | null {
+function parseRelativeTimeMs(text: string, nowMs: number): number | null {
+  const lower = text.trim().toLowerCase();
+  if (!lower) return null;
+  if (lower === 'just now' || lower === 'baru saja' || lower === 'now') {
+    return nowMs;
+  }
+  if (lower.startsWith('yesterday') || lower.startsWith('kemarin')) {
+    return nowMs - 24 * 60 * 60 * 1000;
+  }
+  const m = lower.match(
+    /^(\d+)\s*(s|sec|secs|second|seconds|detik|m|min|mins|minute|minutes|menit|h|hr|hrs|hour|hours|jam|d|day|days|hari|w|wk|wks|week|weeks|minggu)\b/
+  );
+  if (!m) return null;
+  const qty = Number(m[1]);
+  const unit = m[2];
+  if (!Number.isFinite(qty) || qty < 0) return null;
+
+  if (unit.startsWith('s') || unit === 'detik') return nowMs - qty * 1000;
+  if (unit === 'm' || unit.startsWith('min') || unit === 'menit') {
+    return nowMs - qty * 60 * 1000;
+  }
+  if (unit.startsWith('h') && unit !== 'hari') {
+    return nowMs - qty * 60 * 60 * 1000;
+  }
+  if (unit.startsWith('d') || unit === 'hari') {
+    return nowMs - qty * 24 * 60 * 60 * 1000;
+  }
+  if (unit.startsWith('w') || unit === 'minggu') {
+    return nowMs - qty * 7 * 24 * 60 * 60 * 1000;
+  }
+  return null;
+}
+
+function normalizeTimestamp(value: unknown, nowMs: number = Date.now()): string | null {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
     // Unix timestamp dalam detik (< 1e12) dikonversi ke milidetik
     const ms = value < 1e12 ? value * 1000 : value;
@@ -79,7 +113,11 @@ function normalizeTimestamp(value: unknown): string | null {
     const trimmed = value.trim();
     if (!trimmed) return null;
     if (/^\d{9,13}$/.test(trimmed)) {
-      return normalizeTimestamp(Number(trimmed));
+      return normalizeTimestamp(Number(trimmed), nowMs);
+    }
+    const relMs = parseRelativeTimeMs(trimmed, nowMs);
+    if (relMs !== null) {
+      return new Date(relMs).toISOString();
     }
     const parsed = Date.parse(trimmed);
     if (Number.isFinite(parsed)) {
@@ -150,7 +188,7 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
     const found = pickFromObj(media);
     if (found) return found;
     const mObj = media as Record<string, unknown>;
-    const listCandidate = mObj.images ?? mObj.photos ?? mObj.items ?? mObj.attachments;
+    const listCandidate = mObj.images ?? mObj.photos ?? mObj.videos ?? mObj.items ?? mObj.attachments;
     if (Array.isArray(listCandidate)) {
       for (const entry of listCandidate) {
         const nested = pickFromObj(entry);
@@ -207,12 +245,15 @@ export function normalizeLitescrapeFacebookPosts(
       (typeof r.message === 'string' && r.message.trim()) ||
       (typeof r.caption === 'string' && r.caption.trim()) ||
       (typeof r.content === 'string' && r.content.trim()) ||
+      (typeof r.description === 'string' && r.description.trim()) ||
+      (typeof r.title === 'string' && r.title.trim()) ||
+      (typeof r.story === 'string' && r.story.trim()) ||
       '';
 
     const imageUrl = extractImageUrl(r);
 
-    // Lewati entri kosong tanpa teks maupun gambar
-    if (!text && !imageUrl) continue;
+    // Hanya lewati jika benar-benar kosong tanpa teks, gambar, maupun permalink post
+    if (!text && !imageUrl && !rawUrl) continue;
 
     let authorName = cfg.pageName;
     if (Array.isArray(r.authors) && r.authors.length > 0) {
@@ -231,12 +272,16 @@ export function normalizeLitescrapeFacebookPosts(
 
     const publishedAt = normalizeTimestamp(
       r.creation_time ??
+        r.published_time ??
+        r.posted_at ??
         r.publishedAt ??
         r.published_at ??
         r.created_time ??
         r.created_at ??
+        r.updated_time ??
         r.timestamp ??
-        r.time
+        r.time ??
+        r.date
     );
 
     const engagement =
@@ -392,7 +437,7 @@ export async function fetchOfficialFacebookFeed(options?: {
 }): Promise<FacebookFeedResponse> {
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
   const games = options?.games?.length ? options.games : GAME_ORDER;
-  const perGameLimit = options?.perGameLimit ?? 5;
+  const perGameLimit = options?.perGameLimit ?? 8;
   const fetchImpl = options?.fetchImpl ?? fetch;
   const fetchedAt = Date.now();
 
