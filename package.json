@@ -13,7 +13,9 @@
     "notify": "tsx scripts/scraper/notifier.ts",
     "notify:dry": "tsx scripts/scraper/notifier.ts --dry-run",
     "checkin": "tsx scripts/hoyo-checkin.ts",
-    "checkin:dry": "tsx scripts/hoyo-checkin.ts --dry-run"
+    "checkin:dry": "tsx scripts/hoyo-checkin.ts --dry-run",
+    "sync:youtube": "tsx scripts/sync-youtube.ts",
+    "sync:youtube:dry": "tsx scripts/sync-youtube.ts --dry-run"
   },
   "dependencies": {
     "cheerio": "^1.2.0",

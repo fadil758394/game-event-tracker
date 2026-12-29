@@ -382,7 +382,7 @@ export async function fetchOfficialYoutubeFeed(options?: {
   fetchImpl?: typeof fetch;
 }): Promise<YoutubeFeedResponse> {
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
-  const preferRss = options?.preferRss ?? true;
+  const preferRss = options?.preferRss ?? false;
   const nowMs = Date.now();
 
   if (!apiKey && !preferRss) {

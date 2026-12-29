@@ -30,7 +30,10 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const fresh = await fetchOfficialYoutubeFeed({ perGameLimit: 5 });
+  const fresh = await fetchOfficialYoutubeFeed({
+    perGameLimit: 5,
+    preferRss: false,
+  });
 
   if (fresh.configured && fresh.items.length > 0) {
     cachedFeed = fresh;

@@ -1,0 +1,45 @@
+name: Sync YouTube Feed (Monid API)
+
+on:
+  schedule:
+    # Jadwal WIB (UTC+7):
+    # - 08:00 WIB = 01:00 UTC
+    # - 12:00 WIB = 05:00 UTC
+    # - 18:00 WIB = 11:00 UTC
+    # - 19:30 WIB = 12:30 UTC
+    - cron: '0 1 * * *'
+    - cron: '0 5 * * *'
+    - cron: '0 11 * * *'
+    - cron: '30 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-youtube-feed
+  cancel-in-progress: false
+
+jobs:
+  sync-youtube:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync Official YouTube Videos via Monid API ($0)
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          MONID_API_KEY: ${{ secrets.MONID_API_KEY }}
+        run: npm run sync:youtube

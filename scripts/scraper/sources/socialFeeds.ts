@@ -140,22 +140,29 @@ async function saveSocialFeedDoc<T>(
   }
 }
 
-export async function syncSocialFeeds(
+export async function syncYoutubeFeed(
   db: Firestore | null,
   options?: {
     dryRun?: boolean;
     apiKey?: string;
-    forceX?: boolean;
-    forceInstagram?: boolean;
-    forceFacebook?: boolean;
+    preferRss?: boolean;
   }
 ): Promise<void> {
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
   const dryRun = Boolean(options?.dryRun);
+  const preferRss = options?.preferRss ?? false;
 
-  // 1. YouTube Official RSS (tiap 2 jam, $0)
+  if (!apiKey && !preferRss) {
+    console.log(
+      'ℹ️  [YouTube] MONID_API_KEY tidak tersedia — lewati sinkronisasi YouTube Monid.'
+    );
+    return;
+  }
+
   console.log(
-    '\n[Social Feeds] Mulai sinkronisasi YouTube Official RSS (fallback Monid $0)...'
+    preferRss
+      ? '\n[Social Feeds] Mulai sinkronisasi YouTube Official RSS (fallback Monid $0)...'
+      : '\n[Social Feeds] Mulai sinkronisasi YouTube Official via Monid API (/free/youtube/channel-videos, $0)...'
   );
 
   const ytIncoming: Partial<Record<GameId, YoutubeVideoItem[]>> = {};
@@ -167,7 +174,7 @@ export async function syncSocialFeeds(
       apiKey,
       games: [gameId],
       perGameLimit: 5,
-      preferRss: true,
+      preferRss,
     });
     if (res.sourceErrors[gameId]) {
       ytErrors[gameId] = res.sourceErrors[gameId];
@@ -198,6 +205,26 @@ export async function syncSocialFeeds(
     ytFailed.size,
     dryRun
   );
+}
+
+export async function syncSocialFeeds(
+  db: Firestore | null,
+  options?: {
+    dryRun?: boolean;
+    apiKey?: string;
+    includeYoutube?: boolean;
+    forceX?: boolean;
+    forceInstagram?: boolean;
+    forceFacebook?: boolean;
+  }
+): Promise<void> {
+  const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
+  const dryRun = Boolean(options?.dryRun);
+
+  // 1. YouTube Official (dijalankan oleh workflow terjadwal khusus: 08:00, 12:00, 18:00, 19:30 WIB)
+  if (options?.includeYoutube) {
+    await syncYoutubeFeed(db, { dryRun, apiKey, preferRss: false });
+  }
 
   if (!apiKey) {
     console.log(
