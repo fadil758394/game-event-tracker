@@ -28,7 +28,7 @@ function toEpochMs(value: unknown): number | null {
   return null;
 }
 
-export function useRedeemCodes() {
+export function useRedeemCodes(canSyncCloud: boolean) {
   const [codes, setCodes] = useState<RedeemCode[]>(() => createDemoRedeemCodes());
   const [syncMode, setSyncMode] = useState<'local' | 'cloud'>('local');
 
@@ -53,7 +53,7 @@ export function useRedeemCodes() {
   useEffect(() => {
     let active = true;
 
-    if (!isFirebaseConfigured || !db) {
+    if (!canSyncCloud || !isFirebaseConfigured || !db) {
       loadLocal().finally(() => {
         if (active) setSyncMode('local');
       });
@@ -100,7 +100,7 @@ export function useRedeemCodes() {
       active = false;
       unsubscribe();
     };
-  }, [loadLocal]);
+  }, [canSyncCloud, loadLocal]);
 
   const toggleClaimed = useCallback(
     async (codeId: string) => {

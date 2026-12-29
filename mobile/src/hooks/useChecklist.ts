@@ -28,7 +28,7 @@ function toEpochMs(value: unknown): number | null {
   return null;
 }
 
-export function useChecklist() {
+export function useChecklist(canSyncCloud: boolean) {
   const [checkedMap, setCheckedMap] = useState<ChecklistTimestamps>({});
   const [syncMode, setSyncMode] = useState<'local' | 'cloud'>('local');
 
@@ -49,7 +49,7 @@ export function useChecklist() {
   useEffect(() => {
     let active = true;
 
-    if (!isFirebaseConfigured || !db) {
+    if (!canSyncCloud || !isFirebaseConfigured || !db) {
       loadLocal().finally(() => {
         if (active) setSyncMode('local');
       });
@@ -86,7 +86,7 @@ export function useChecklist() {
       active = false;
       unsubscribe();
     };
-  }, [loadLocal]);
+  }, [canSyncCloud, loadLocal]);
 
   const toggleTask = useCallback(
     async (taskId: string, currentlyChecked: boolean) => {

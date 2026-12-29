@@ -8,9 +8,11 @@ import {
   Gift,
   Newspaper,
   Settings,
+  Shield,
   Sparkles,
   X,
 } from 'lucide-react-native';
+import { useAuth } from './src/hooks/useAuth';
 import { useChecklist } from './src/hooks/useChecklist';
 import { useLiveClock } from './src/hooks/useClock';
 import { useEndgamePrefarm } from './src/hooks/useEndgamePrefarm';
@@ -24,17 +26,28 @@ import { EventsScreen } from './src/screens/EventsScreen';
 import { FeedsScreen } from './src/screens/FeedsScreen';
 import { GachaScreen } from './src/screens/GachaScreen';
 import { RedeemScreen } from './src/screens/RedeemScreen';
+import { ShowcaseMetaScreen } from './src/screens/ShowcaseMetaScreen';
 
 type TabKey = 'events' | 'checklist' | 'gacha' | 'feeds' | 'redeem';
 
 function MainApp() {
   const [activeTab, setActiveTab] = useState<TabKey>('events');
   const [accountOpen, setAccountOpen] = useState(false);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
   const nowMs = useLiveClock(1000);
 
+  const {
+    user,
+    signingIn,
+    error: authError,
+    canSyncCloud,
+    signInWithGoogle,
+    signOutUser,
+  } = useAuth();
+
   const { events, syncMode, toggleCompleted, addQuickEvent, resetDemoData } =
-    useEvents();
-  const { checkedMap, toggleTask } = useChecklist();
+    useEvents(canSyncCloud);
+  const { checkedMap, toggleTask } = useChecklist(canSyncCloud);
   const {
     endgame,
     prefarm,
@@ -44,7 +57,7 @@ function MainApp() {
     addPrefarmItem,
     deletePrefarmItem,
   } = useEndgamePrefarm();
-  const { codes, toggleClaimed, addCode } = useRedeemCodes();
+  const { codes, toggleClaimed, addCode } = useRedeemCodes(canSyncCloud);
   const { plans, pulls, addPlan, deletePlan, addPull, deletePull } =
     useGachaData();
 
@@ -58,27 +71,26 @@ function MainApp() {
           <Text style={styles.clockText}>{formatWibClock(nowMs)}</Text>
         </View>
         <View style={styles.headerRight}>
-          <View
-            style={[
-              styles.modeBadge,
-              syncMode === 'cloud' && styles.modeBadgeCloud,
-            ]}
+          <Pressable
+            onPress={() => setShowcaseOpen(true)}
+            hitSlop={8}
+            style={styles.showcaseBtn}
           >
-            <Text
-              style={[
-                styles.modeBadgeText,
-                syncMode === 'cloud' && styles.modeBadgeTextCloud,
-              ]}
-            >
-              {syncMode === 'cloud' ? 'Cloud' : 'v1.2'}
-            </Text>
-          </View>
+            <Shield size={15} color="#a855f7" />
+            <Text style={styles.showcaseBtnText}>Build</Text>
+          </Pressable>
           <Pressable
             onPress={() => setAccountOpen(true)}
             hitSlop={8}
-            style={styles.settingsBtn}
+            style={[
+              styles.settingsBtn,
+              syncMode === 'cloud' && styles.settingsBtnCloud,
+            ]}
           >
-            <Settings size={18} color="#cbd5e1" />
+            <Settings
+              size={17}
+              color={syncMode === 'cloud' ? '#34d399' : '#cbd5e1'}
+            />
           </Pressable>
         </View>
       </View>
@@ -187,6 +199,28 @@ function MainApp() {
       </View>
 
       <Modal
+        visible={showcaseOpen}
+        animationType="slide"
+        onRequestClose={() => setShowcaseOpen(false)}
+      >
+        <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Enka Showcase & Meta</Text>
+            <Pressable
+              onPress={() => setShowcaseOpen(false)}
+              hitSlop={10}
+              style={styles.settingsBtn}
+            >
+              <X size={18} color="#cbd5e1" />
+            </Pressable>
+          </View>
+          <View style={styles.body}>
+            <ShowcaseMetaScreen />
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      <Modal
         visible={accountOpen}
         animationType="slide"
         onRequestClose={() => setAccountOpen(false)}
@@ -204,6 +238,11 @@ function MainApp() {
           </View>
           <AccountScreen
             syncMode={syncMode}
+            userEmail={user?.email ?? null}
+            signingIn={signingIn}
+            authError={authError}
+            onSignIn={signInWithGoogle}
+            onSignOut={signOutUser}
             events={events}
             onResetDemo={resetDemoData}
           />
@@ -262,12 +301,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  showcaseBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(168, 85, 247, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(168, 85, 247, 0.35)',
+  },
+  showcaseBtnText: {
+    color: '#d8b4fe',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   settingsBtn: {
     padding: 7,
     borderRadius: 10,
     backgroundColor: '#111622',
     borderWidth: 1,
     borderColor: '#1e293b',
+  },
+  settingsBtnCloud: {
+    borderColor: 'rgba(52, 211, 153, 0.45)',
+    backgroundColor: 'rgba(52, 211, 153, 0.12)',
   },
   appTitle: {
     color: '#f8fafc',
@@ -280,26 +339,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
     fontVariant: ['tabular-nums'],
-  },
-  modeBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.35)',
-  },
-  modeBadgeCloud: {
-    backgroundColor: 'rgba(52, 211, 153, 0.14)',
-    borderColor: 'rgba(52, 211, 153, 0.35)',
-  },
-  modeBadgeText: {
-    color: '#38bdf8',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  modeBadgeTextCloud: {
-    color: '#34d399',
   },
   body: {
     flex: 1,

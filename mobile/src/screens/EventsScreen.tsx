@@ -11,12 +11,15 @@ import {
 } from 'react-native';
 import {
   AlertTriangle,
+  Calendar,
   CalendarClock,
   CheckCircle2,
   Circle,
+  List,
   Plus,
   X,
 } from 'lucide-react-native';
+import { MonthlyCalendarView } from '../components/MonthlyCalendarView';
 import { AddEventInput } from '../hooks/useEvents';
 import { CATEGORY_LABELS, GAME_ORDER, GAMES } from '../lib/games';
 import {
@@ -48,6 +51,7 @@ export function EventsScreen({
   onAddEvent,
 }: EventsScreenProps) {
   const [selectedGame, setSelectedGame] = useState<GameId | 'all'>('all');
+  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [showCompleted, setShowCompleted] = useState<boolean>(false);
   const [modalOpen, setModalOpen] = useState<boolean>(false);
 
@@ -237,21 +241,54 @@ export function EventsScreen({
       </ScrollView>
 
       <View style={styles.subHeader}>
-        <Pressable
-          onPress={() => setShowCompleted((v) => !v)}
-          style={styles.toggleBtn}
-        >
-          <Text style={styles.toggleBtnText}>
-            {showCompleted ? 'Sembunyikan Selesai' : 'Tampilkan Selesai'}
-          </Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          <Pressable
+            onPress={() =>
+              setViewMode((v) => (v === 'list' ? 'calendar' : 'list'))
+            }
+            style={[
+              styles.toggleBtn,
+              viewMode === 'calendar' && styles.filterChipActive,
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              {viewMode === 'calendar' ? (
+                <List size={13} color="#38bdf8" />
+              ) : (
+                <Calendar size={13} color="#94a3b8" />
+              )}
+              <Text
+                style={[
+                  styles.toggleBtnText,
+                  viewMode === 'calendar' && { color: '#38bdf8' },
+                ]}
+              >
+                {viewMode === 'calendar' ? 'Daftar' : 'Kalender'}
+              </Text>
+            </View>
+          </Pressable>
+
+          {viewMode === 'list' ? (
+            <Pressable
+              onPress={() => setShowCompleted((v) => !v)}
+              style={styles.toggleBtn}
+            >
+              <Text style={styles.toggleBtnText}>
+                {showCompleted ? 'Sembunyi Selesai' : 'Lihat Selesai'}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         <Pressable onPress={() => setModalOpen(true)} style={styles.addBtn}>
           <Plus size={16} color="#090b10" />
-          <Text style={styles.addBtnText}>Tambah Event</Text>
+          <Text style={styles.addBtnText}>Tambah</Text>
         </Pressable>
       </View>
 
+      {viewMode === 'calendar' ? (
+        <MonthlyCalendarView events={filteredEvents} nowMs={nowMs} />
+      ) : (
       <FlatList
         data={filteredEvents}
         keyExtractor={(item) => item.id}
@@ -288,6 +325,7 @@ export function EventsScreen({
           </View>
         }
       />
+      )}
 
       <Modal
         visible={modalOpen}

@@ -1,4 +1,5 @@
 import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
+import { Auth, getAuth } from 'firebase/auth';
 import { Firestore, getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
@@ -9,6 +10,12 @@ const firebaseConfig = {
   messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
 };
+
+export const OWNER_EMAIL = (
+  process.env.EXPO_PUBLIC_OWNER_EMAIL || 'kirigayayuki94@gmail.com'
+)
+  .trim()
+  .toLowerCase();
 
 export const API_BASE_URL = (
   process.env.EXPO_PUBLIC_API_BASE_URL ||
@@ -23,10 +30,12 @@ export const isFirebaseConfigured = Boolean(
 
 let app: FirebaseApp | null = null;
 let db: Firestore | null = null;
+let auth: Auth | null = null;
 
 if (isFirebaseConfigured) {
   app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
   db = getFirestore(app);
+  auth = getAuth(app);
 }
 
-export { app, db };
+export { app, auth, db };

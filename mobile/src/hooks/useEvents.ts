@@ -36,7 +36,7 @@ export interface AddEventInput {
   description?: string;
 }
 
-export function useEvents() {
+export function useEvents(canSyncCloud: boolean) {
   const [events, setEvents] = useState<GameEvent[]>(() => createDemoEvents());
   const [loading, setLoading] = useState<boolean>(true);
   const [syncMode, setSyncMode] = useState<'local' | 'cloud'>('local');
@@ -62,7 +62,7 @@ export function useEvents() {
   useEffect(() => {
     let active = true;
 
-    if (!isFirebaseConfigured || !db) {
+    if (!canSyncCloud || !isFirebaseConfigured || !db) {
       loadLocal().finally(() => {
         if (active) {
           setSyncMode('local');
@@ -122,7 +122,7 @@ export function useEvents() {
       active = false;
       unsubscribe();
     };
-  }, [loadLocal]);
+  }, [canSyncCloud, loadLocal]);
 
   const toggleCompleted = useCallback(
     async (eventId: string) => {

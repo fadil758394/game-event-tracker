@@ -16,6 +16,8 @@ import {
   Cloud,
   ExternalLink,
   HardDrive,
+  LogIn,
+  LogOut,
   RotateCcw,
   Smartphone,
 } from 'lucide-react-native';
@@ -31,12 +33,22 @@ const REMINDER_ENABLED_KEY = 'game-event-tracker-mobile-reminders-v1';
 
 interface AccountScreenProps {
   syncMode: 'local' | 'cloud';
+  userEmail: string | null;
+  signingIn: boolean;
+  authError: string | null;
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
   events: GameEvent[];
   onResetDemo: () => Promise<void>;
 }
 
 export function AccountScreen({
   syncMode,
+  userEmail,
+  signingIn,
+  authError,
+  onSignIn,
+  onSignOut,
   events,
   onResetDemo,
 }: AccountScreenProps) {
@@ -109,6 +121,54 @@ export function AccountScreen({
       contentContainerStyle={styles.content}
     >
       <View style={styles.card}>
+        <View style={styles.row}>
+          {syncMode === 'cloud' ? (
+            <Cloud size={22} color="#34d399" />
+          ) : (
+            <HardDrive size={22} color="#38bdf8" />
+          )}
+          <View style={styles.rowText}>
+            <Text style={styles.cardTitle}>
+              {syncMode === 'cloud'
+                ? 'Cloud Sync Aktif (Firestore)'
+                : 'Mode Demo Lokal (Offline-First)'}
+            </Text>
+            <Text style={styles.cardDesc}>
+              {syncMode === 'cloud'
+                ? `Masuk sebagai ${userEmail}. Event auto-scraper, checklist, dan kode redeem sinkron real-time dengan web.`
+                : isFirebaseConfigured
+                ? 'Masuk dengan akun Google owner agar event auto-scraper & data web sinkron real-time ke HP.'
+                : 'Firebase env belum diset; data tersimpan lokal di perangkat Android.'}
+            </Text>
+          </View>
+        </View>
+
+        {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
+
+        {isFirebaseConfigured ? (
+          userEmail ? (
+            <Pressable onPress={onSignOut} style={styles.dangerBtn}>
+              <LogOut size={16} color="#fb7185" />
+              <Text style={styles.dangerBtnText}>Keluar ({userEmail})</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={onSignIn}
+              disabled={signingIn}
+              style={styles.googleBtn}
+            >
+              <LogIn size={16} color="#090b10" />
+              <Text style={styles.googleBtnText}>
+                {signingIn
+                  ? 'Membuka Login Google...'
+                  : 'Masuk dengan Google (Cloud Sync)'}
+              </Text>
+            </Pressable>
+          )
+        ) : null}
+      </View>
+
+      <View style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.row}>
             <Bell size={22} color="#fbbf24" />
@@ -139,36 +199,12 @@ export function AccountScreen({
 
       <View style={styles.card}>
         <View style={styles.row}>
-          {syncMode === 'cloud' ? (
-            <Cloud size={22} color="#34d399" />
-          ) : (
-            <HardDrive size={22} color="#38bdf8" />
-          )}
-          <View style={styles.rowText}>
-            <Text style={styles.cardTitle}>
-              {syncMode === 'cloud'
-                ? 'Firebase Firestore Real-Time'
-                : 'Mode Demo Lokal (Offline-First)'}
-            </Text>
-            <Text style={styles.cardDesc}>
-              {syncMode === 'cloud'
-                ? 'Terhubung langsung ke koleksi Firestore yang sama dengan versi web.'
-                : isFirebaseConfigured
-                ? 'Firebase terdeteksi, namun data memakai penyimpanan lokal Android sampai login owner diaktifkan.'
-                : 'Semua perubahan event, checklist, endgame, prefarm, gacha, dan kode redeem tersimpan lokal di perangkat Android.'}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.row}>
           <Smartphone size={22} color="#a855f7" />
           <View style={styles.rowText}>
-            <Text style={styles.cardTitle}>Aplikasi Android Native (v1.2.0)</Text>
+            <Text style={styles.cardTitle}>Aplikasi Android Native (v1.3.0)</Text>
             <Text style={styles.cardDesc}>
-              Dibangun 100% native dengan React Native (Expo SDK 58) • Zona waktu
-              WIB (UTC+7) • {events.length} event tersimpan.
+              Signed Release APK • React Native (Expo SDK 58) • Zona waktu WIB
+              (UTC+7) • {events.length} event tersimpan.
             </Text>
           </View>
         </View>
@@ -212,6 +248,17 @@ const styles = StyleSheet.create({
   cardTitle: { color: '#f8fafc', fontSize: 15, fontWeight: '700' },
   cardDesc: { color: '#94a3b8', fontSize: 13, lineHeight: 19 },
   statusText: { color: '#34d399', fontSize: 12, fontWeight: '600' },
+  errorText: { color: '#fb7185', fontSize: 12, fontWeight: '600' },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 11,
+    backgroundColor: '#38bdf8',
+  },
+  googleBtnText: { color: '#090b10', fontSize: 13, fontWeight: '800' },
   testNotifBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -241,11 +288,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(244, 63, 94, 0.35)',
     backgroundColor: 'rgba(244, 63, 94, 0.1)',
   },
-  dangerBtnText: { color: '#fb7185', fontSize: 14, fontWeight: '700' },
+  dangerBtnText: { color: '#fb7185', fontSize: 13, fontWeight: '700' },
 });

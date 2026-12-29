@@ -9,7 +9,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { History, Plus, Sparkles, Trash2, X } from 'lucide-react-native';
+import { Dices, History, Plus, Sparkles, Trash2, X } from 'lucide-react-native';
+import { GachaSimulatorView } from '../components/GachaSimulatorView';
 import { AddGachaPlanInput, AddPullInput } from '../hooks/useGachaData';
 import { calculateGachaProjection } from '../lib/gacha';
 import { GAME_ORDER, GAMES } from '../lib/games';
@@ -49,7 +50,9 @@ export function GachaScreen({
   onAddPull,
   onDeletePull,
 }: GachaScreenProps) {
-  const [subTab, setSubTab] = useState<'planner' | 'history'>('planner');
+  const [subTab, setSubTab] = useState<'planner' | 'history' | 'simulator'>(
+    'planner'
+  );
   const [planModal, setPlanModal] = useState(false);
   const [pullModal, setPullModal] = useState(false);
 
@@ -155,12 +158,35 @@ export function GachaScreen({
               subTab === 'history' && styles.subTabTextActive,
             ]}
           >
-            Pull History
+            History
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => setSubTab('simulator')}
+          style={[
+            styles.subTabBtn,
+            subTab === 'simulator' && styles.subTabBtnActive,
+          ]}
+        >
+          <Dices
+            size={15}
+            color={subTab === 'simulator' ? '#090b10' : '#94a3b8'}
+          />
+          <Text
+            style={[
+              styles.subTabText,
+              subTab === 'simulator' && styles.subTabTextActive,
+            ]}
+          >
+            Simulator
           </Text>
         </Pressable>
       </View>
 
-      {subTab === 'planner' ? (
+      {subTab === 'simulator' ? (
+        <GachaSimulatorView />
+      ) : subTab === 'planner' ? (
         <>
           <View style={styles.actionBar}>
             <Text style={styles.metaText}>{plans.length} target banner</Text>
