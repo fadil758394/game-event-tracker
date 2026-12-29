@@ -59,6 +59,8 @@ test('fetchOfficialInstagramFeed enforces maxCost: 0 on sft /free/instagram/post
     }
     return new Response(
       JSON.stringify({
+        status: 'COMPLETED',
+        providerResponse: { httpStatus: 200 },
         output: {
           posts: [
             {
@@ -81,6 +83,7 @@ test('fetchOfficialInstagramFeed enforces maxCost: 0 on sft /free/instagram/post
     apiKey: 'monid_test_key',
     games: ['endfield'],
     fetchImpl: fakeFetch,
+    pollIntervalMs: 0,
   });
 
   assert.equal(res.configured, true);
@@ -91,6 +94,65 @@ test('fetchOfficialInstagramFeed enforces maxCost: 0 on sft /free/instagram/post
   assert.equal(res.items.length, 1);
   assert.equal(res.items[0].handle, 'akendfieldofficial');
   assert.equal(res.items[0].imageUrl, 'https://cdn.example.com/ef.jpg');
+});
+
+test('fetchOfficialInstagramFeed polls GET /v1/runs/:runId when Monid returns 202 RUNNING', async () => {
+  let pollCount = 0;
+  const fakeFetch: typeof fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/v1/run')) {
+      return new Response(
+        JSON.stringify({
+          runId: 'run_ig_async_1',
+          status: 'RUNNING',
+        }),
+        { status: 202, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    pollCount += 1;
+    if (pollCount === 1) {
+      return new Response(
+        JSON.stringify({
+          runId: 'run_ig_async_1',
+          status: 'RUNNING',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        runId: 'run_ig_async_1',
+        status: 'COMPLETED',
+        providerResponse: { httpStatus: 200 },
+        output: {
+          posts: [
+            {
+              shortcode: 'GEN999',
+              caption: 'Genshin Impact Official IG Post',
+              mediaType: 'image',
+              imageUrl: 'https://cdn.example.com/gi.jpg',
+              postedAt: '2026-12-28T11:00:00Z',
+              likes: 55000,
+              comments: 1200,
+            },
+          ],
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  const res = await fetchOfficialInstagramFeed({
+    apiKey: 'monid_test_key',
+    games: ['genshin'],
+    fetchImpl: fakeFetch,
+    pollIntervalMs: 0,
+  });
+
+  assert.equal(pollCount, 2);
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].id, 'GEN999');
+  assert.equal(res.items[0].imageUrl, 'https://cdn.example.com/gi.jpg');
 });
 
 test('formatCompactIgCount formats numbers cleanly', () => {

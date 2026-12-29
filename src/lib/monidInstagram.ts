@@ -59,6 +59,26 @@ export const OFFICIAL_INSTAGRAM_ACCOUNTS: Record<
 };
 
 const MONID_RUN_URL = 'https://api.monid.ai/v1/run';
+const MONID_RUNS_BASE_URL = 'https://api.monid.ai/v1/runs';
+
+interface MonidRunPayload {
+  runId?: string;
+  status?: string;
+  output?: unknown;
+  data?: unknown;
+  pollUrl?: string;
+  reason?: string;
+  message?: string;
+  error?: string;
+  providerResponse?: {
+    httpStatus?: number;
+    error?: { message?: string; status?: number } | string;
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function toNumberOrNull(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -141,6 +161,8 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
     raw.media_url,
     raw.previewImageUrl,
     raw.preview_image_url,
+    raw.posterUrl,
+    raw.poster_url,
   ];
   for (const c of directCandidates) {
     if (isRenderableImageUrl(c)) return c.trim();
@@ -169,7 +191,16 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
     return null;
   };
 
-  const mediaLists = [raw.media, raw.images, raw.photos, raw.mediaUrls, raw.media_urls];
+  const mediaLists = [
+    raw.media,
+    raw.images,
+    raw.photos,
+    raw.mediaUrls,
+    raw.media_urls,
+    raw.carouselMedia,
+    raw.carousel_media,
+    raw.children,
+  ];
   for (const list of mediaLists) {
     if (Array.isArray(list)) {
       for (const item of list) {
@@ -188,6 +219,41 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
 function extractShortcodeFromUrl(url: string): string | null {
   const m = url.match(/instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/i);
   return m ? m[1] : null;
+}
+
+function extractPostArray(rawOutput: unknown, depth: number = 0): unknown[] {
+  if (depth > 3 || !rawOutput) return [];
+  if (Array.isArray(rawOutput)) return rawOutput;
+  if (typeof rawOutput !== 'object') return [];
+
+  const obj = rawOutput as Record<string, unknown>;
+  const directKeys = [
+    'posts',
+    'items',
+    'reels',
+    'results',
+    'media',
+    'rows',
+    'feed',
+    'edges',
+    'data',
+  ];
+  for (const key of directKeys) {
+    const val = obj[key];
+    if (Array.isArray(val)) return val;
+  }
+
+  // Coba masuk 1 level lagi (mis. output.data.posts, output.result.items, output.user.posts)
+  const nestedContainers = ['data', 'result', 'user', 'profile', 'body'];
+  for (const key of nestedContainers) {
+    const nested = obj[key];
+    if (nested && typeof nested === 'object') {
+      const found = extractPostArray(nested, depth + 1);
+      if (found.length > 0) return found;
+    }
+  }
+
+  return [];
 }
 
 export function sortInstagramPostsDesc(
@@ -215,25 +281,19 @@ export function normalizeMonidInstagramPosts(
   gameId: GameId
 ): InstagramPostItem[] {
   const cfg = OFFICIAL_INSTAGRAM_ACCOUNTS[gameId];
-  let list: unknown[] = [];
-
-  if (Array.isArray(rawOutput)) {
-    list = rawOutput;
-  } else if (rawOutput && typeof rawOutput === 'object') {
-    const obj = rawOutput as Record<string, unknown>;
-    const candidate =
-      obj.posts ?? obj.items ?? obj.data ?? obj.results ?? obj.media ?? obj.rows;
-    if (Array.isArray(candidate)) {
-      list = candidate;
-    }
-  }
+  const list = extractPostArray(rawOutput);
 
   const out: InstagramPostItem[] = [];
   const seen = new Set<string>();
 
-  for (const row of list) {
-    if (!row || typeof row !== 'object') continue;
-    const r = row as Record<string, unknown>;
+  for (const rawEntry of list) {
+    if (!rawEntry || typeof rawEntry !== 'object') continue;
+    const entryObj = rawEntry as Record<string, unknown>;
+    // GraphQL-style edges: { node: { ... } }
+    const r =
+      entryObj.node && typeof entryObj.node === 'object'
+        ? (entryObj.node as Record<string, unknown>)
+        : entryObj;
 
     const rawUrl =
       (typeof r.url === 'string' && r.url.trim()) ||
@@ -281,6 +341,7 @@ export function normalizeMonidInstagramPosts(
         r.posted_at ??
         r.takenAt ??
         r.taken_at ??
+        r.taken_at_timestamp ??
         r.timestamp ??
         r.createdAt ??
         r.created_at ??
@@ -289,12 +350,19 @@ export function normalizeMonidInstagramPosts(
         r.date
     );
 
-    const likes = toNumberOrNull(r.likes ?? r.likeCount ?? r.like_count);
+    const likes = toNumberOrNull(
+      r.likes ?? r.likeCount ?? r.like_count ?? r.likesCount
+    );
     const comments = toNumberOrNull(
-      r.comments ?? r.commentCount ?? r.comment_count
+      r.comments ?? r.commentCount ?? r.comment_count ?? r.commentsCount
     );
     const views = toNumberOrNull(
-      r.views ?? r.viewCount ?? r.view_count ?? r.playCount ?? r.play_count
+      r.views ??
+        r.viewCount ??
+        r.view_count ??
+        r.playCount ??
+        r.play_count ??
+        r.videoViewCount
     );
 
     const postUrl =
@@ -323,10 +391,96 @@ export function normalizeMonidInstagramPosts(
   return sortInstagramPostsDesc(out);
 }
 
+function extractProviderError(payload: MonidRunPayload): string | null {
+  if (payload.status === 'BLOCKED') {
+    return (
+      payload.reason ||
+      'Endpoint gratis Instagram diblokir oleh batas biaya ($0). Periksa status di app.monid.ai.'
+    );
+  }
+  if (payload.status === 'FAILED') {
+    return payload.message || payload.error || 'Monid run gagal (FAILED).';
+  }
+  if (payload.status === 'TIMED_OUT') {
+    return 'Permintaan Instagram Monid melebihi batas waktu (TIMED_OUT).';
+  }
+  const provStatus = payload.providerResponse?.httpStatus;
+  if (typeof provStatus === 'number' && provStatus >= 400) {
+    const errObj = payload.providerResponse?.error;
+    const detail =
+      typeof errObj === 'string'
+        ? errObj
+        : errObj && typeof errObj === 'object' && typeof errObj.message === 'string'
+          ? errObj.message
+          : '';
+    return detail
+      ? `Provider HTTP ${provStatus}: ${detail}`
+      : `Provider Instagram mengembalikan HTTP ${provStatus}.`;
+  }
+  return null;
+}
+
+async function pollMonidAsyncRun(
+  runId: string,
+  pollUrl: string | undefined,
+  apiKey: string,
+  fetchImpl: typeof fetch,
+  pollIntervalMs: number,
+  maxWaitMs: number
+): Promise<unknown> {
+  const targetUrl =
+    pollUrl && /^https?:\/\//i.test(pollUrl)
+      ? pollUrl
+      : `${MONID_RUNS_BASE_URL}/${encodeURIComponent(runId)}`;
+  const deadline = Date.now() + maxWaitMs;
+
+  while (Date.now() < deadline) {
+    if (pollIntervalMs > 0) {
+      await sleep(pollIntervalMs);
+    }
+
+    const pollRes = await fetchImpl(targetUrl, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+
+    if (!pollRes.ok) {
+      if (pollRes.status === 404) {
+        throw new Error('Status job Monid Instagram tidak ditemukan (404).');
+      }
+      continue;
+    }
+
+    const pollJson = (await pollRes.json()) as MonidRunPayload;
+    const status = pollJson.status;
+
+    if (status === 'READY' || status === 'RUNNING' || status === 'STOPPING') {
+      continue;
+    }
+
+    const errMsg = extractProviderError(pollJson);
+    if (errMsg) {
+      throw new Error(errMsg);
+    }
+
+    return pollJson.output ?? pollJson.data ?? [];
+  }
+
+  throw new Error(
+    'Pengambilan Instagram Monid masih diproses terlalu lama (timeout 50 detik). Coba klik Muat Ulang.'
+  );
+}
+
 async function runMonidFreeInstagram(
   handle: string,
   apiKey: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  pollIntervalMs: number = 2_000,
+  maxPollWaitMs: number = 48_000
 ): Promise<unknown> {
   const attempts: Array<Record<string, unknown>> = [
     { body: { handle } },
@@ -365,26 +519,38 @@ async function runMonidFreeInstagram(
       );
     }
 
-    if (res.status === 404) {
-      return [];
-    }
+    const json = (await res.json()) as MonidRunPayload;
 
-    const json = (await res.json()) as {
-      output?: unknown;
-      data?: unknown;
-      status?: string;
-      message?: string;
-      error?: string;
-    };
-
-    if (json.status === 'BLOCKED') {
-      throw new Error(
-        'Endpoint gratis Instagram diblokir oleh batas biaya ($0). Periksa status di app.monid.ai.'
+    // Endpoint sft /free/instagram/posts bisa berjalan async (202 Accepted / RUNNING) -> poll GET /v1/runs/:runId
+    if (
+      res.status === 202 ||
+      json.status === 'READY' ||
+      json.status === 'RUNNING' ||
+      json.status === 'STOPPING'
+    ) {
+      if (!json.runId) {
+        throw new Error('Monid mengembalikan status async tanpa runId.');
+      }
+      return pollMonidAsyncRun(
+        json.runId,
+        json.pollUrl,
+        apiKey,
+        fetchImpl,
+        pollIntervalMs,
+        maxPollWaitMs
       );
     }
 
     if (res.ok) {
+      const errMsg = extractProviderError(json);
+      if (errMsg) {
+        throw new Error(errMsg);
+      }
       return json.output ?? json.data ?? [];
+    }
+
+    if (res.status === 404) {
+      return [];
     }
 
     lastError = json.message || json.error || `Monid HTTP ${res.status}`;
@@ -401,11 +567,15 @@ export async function fetchOfficialInstagramFeed(options?: {
   games?: GameId[];
   perGameLimit?: number;
   fetchImpl?: typeof fetch;
+  pollIntervalMs?: number;
+  maxPollWaitMs?: number;
 }): Promise<InstagramFeedResponse> {
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
   const games = options?.games?.length ? options.games : GAME_ORDER;
   const perGameLimit = options?.perGameLimit ?? 8;
   const fetchImpl = options?.fetchImpl ?? fetch;
+  const pollIntervalMs = options?.pollIntervalMs ?? 2_000;
+  const maxPollWaitMs = options?.maxPollWaitMs ?? 48_000;
   const fetchedAt = Date.now();
 
   if (!apiKey) {
@@ -425,11 +595,21 @@ export async function fetchOfficialInstagramFeed(options?: {
     games.map(async (gameId) => {
       const cfg = OFFICIAL_INSTAGRAM_ACCOUNTS[gameId];
       try {
-        const raw = await runMonidFreeInstagram(cfg.handle, apiKey, fetchImpl);
+        const raw = await runMonidFreeInstagram(
+          cfg.handle,
+          apiKey,
+          fetchImpl,
+          pollIntervalMs,
+          maxPollWaitMs
+        );
         const posts = normalizeMonidInstagramPosts(raw, gameId);
         if (posts.length === 0) {
+          const shapeHint =
+            raw && typeof raw === 'object' && !Array.isArray(raw)
+              ? ` (keys: ${Object.keys(raw as Record<string, unknown>).slice(0, 6).join(', ') || 'empty'})`
+              : '';
           sourceErrors[gameId] =
-            'Tidak ada postingan Instagram terbaru yang terbaca dari akun ini.';
+            `Tidak ada postingan Instagram terbaru yang terbaca dari akun ini${shapeHint}.`;
         } else {
           allItems.push(...posts.slice(0, perGameLimit));
         }
