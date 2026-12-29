@@ -377,7 +377,7 @@ export function OfficialInstagramFeed({
                         alt={`Post Instagram @${post.handle}`}
                         loading="lazy"
                         referrerPolicy="no-referrer"
-                        className="max-h-64 w-full object-cover transition hover:scale-[1.01]"
+                        className="h-auto w-full object-contain transition hover:scale-[1.01]"
                       />
                     </a>
                   )}
