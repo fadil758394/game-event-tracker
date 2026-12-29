@@ -78,7 +78,7 @@ export function AccountScreen({
         <View style={styles.row}>
           <Smartphone size={22} color="#a855f7" />
           <View style={styles.rowText}>
-            <Text style={styles.cardTitle}>Aplikasi Android Native (v1.0.0)</Text>
+            <Text style={styles.cardTitle}>Aplikasi Android Native (v1.1.0)</Text>
             <Text style={styles.cardDesc}>
               Dibangun 100% native dengan React Native (Expo SDK 58) • Zona waktu
               WIB (UTC+7) • {eventCount} event tersimpan.

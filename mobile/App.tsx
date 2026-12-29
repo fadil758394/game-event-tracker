@@ -1,33 +1,42 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   CalendarDays,
   CheckSquare,
   Gift,
+  Newspaper,
   Settings,
+  Sparkles,
+  X,
 } from 'lucide-react-native';
 import { useChecklist } from './src/hooks/useChecklist';
 import { useLiveClock } from './src/hooks/useClock';
 import { useEvents } from './src/hooks/useEvents';
+import { useGachaData } from './src/hooks/useGachaData';
 import { useRedeemCodes } from './src/hooks/useRedeemCodes';
 import { formatWibClock } from './src/lib/time';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { ChecklistScreen } from './src/screens/ChecklistScreen';
 import { EventsScreen } from './src/screens/EventsScreen';
+import { FeedsScreen } from './src/screens/FeedsScreen';
+import { GachaScreen } from './src/screens/GachaScreen';
 import { RedeemScreen } from './src/screens/RedeemScreen';
 
-type TabKey = 'events' | 'checklist' | 'redeem' | 'account';
+type TabKey = 'events' | 'checklist' | 'gacha' | 'feeds' | 'redeem';
 
 function MainApp() {
   const [activeTab, setActiveTab] = useState<TabKey>('events');
+  const [accountOpen, setAccountOpen] = useState(false);
   const nowMs = useLiveClock(1000);
 
   const { events, syncMode, toggleCompleted, addQuickEvent, resetDemoData } =
     useEvents();
   const { checkedMap, toggleTask } = useChecklist();
   const { codes, toggleClaimed, addCode } = useRedeemCodes();
+  const { plans, pulls, addPlan, deletePlan, addPull, deletePull } =
+    useGachaData();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -38,20 +47,29 @@ function MainApp() {
           <Text style={styles.appTitle}>Game Event Tracker</Text>
           <Text style={styles.clockText}>{formatWibClock(nowMs)}</Text>
         </View>
-        <View
-          style={[
-            styles.modeBadge,
-            syncMode === 'cloud' && styles.modeBadgeCloud,
-          ]}
-        >
-          <Text
+        <View style={styles.headerRight}>
+          <View
             style={[
-              styles.modeBadgeText,
-              syncMode === 'cloud' && styles.modeBadgeTextCloud,
+              styles.modeBadge,
+              syncMode === 'cloud' && styles.modeBadgeCloud,
             ]}
           >
-            {syncMode === 'cloud' ? 'Cloud Sync' : 'Lokal'}
-          </Text>
+            <Text
+              style={[
+                styles.modeBadgeText,
+                syncMode === 'cloud' && styles.modeBadgeTextCloud,
+              ]}
+            >
+              {syncMode === 'cloud' ? 'Cloud' : 'v1.1'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setAccountOpen(true)}
+            hitSlop={8}
+            style={styles.settingsBtn}
+          >
+            <Settings size={18} color="#cbd5e1" />
+          </Pressable>
         </View>
       </View>
 
@@ -71,18 +89,24 @@ function MainApp() {
             onToggleTask={toggleTask}
           />
         )}
+        {activeTab === 'gacha' && (
+          <GachaScreen
+            plans={plans}
+            pulls={pulls}
+            events={events}
+            nowMs={nowMs}
+            onAddPlan={addPlan}
+            onDeletePlan={deletePlan}
+            onAddPull={addPull}
+            onDeletePull={deletePull}
+          />
+        )}
+        {activeTab === 'feeds' && <FeedsScreen />}
         {activeTab === 'redeem' && (
           <RedeemScreen
             codes={codes}
             onToggleClaimed={toggleClaimed}
             onAddCode={addCode}
-          />
-        )}
-        {activeTab === 'account' && (
-          <AccountScreen
-            syncMode={syncMode}
-            eventCount={events.length}
-            onResetDemo={resetDemoData}
           />
         )}
       </View>
@@ -111,6 +135,28 @@ function MainApp() {
           }
         />
         <TabButton
+          label="Gacha"
+          active={activeTab === 'gacha'}
+          onPress={() => setActiveTab('gacha')}
+          icon={
+            <Sparkles
+              size={20}
+              color={activeTab === 'gacha' ? '#38bdf8' : '#64748b'}
+            />
+          }
+        />
+        <TabButton
+          label="Feeds"
+          active={activeTab === 'feeds'}
+          onPress={() => setActiveTab('feeds')}
+          icon={
+            <Newspaper
+              size={20}
+              color={activeTab === 'feeds' ? '#38bdf8' : '#64748b'}
+            />
+          }
+        />
+        <TabButton
           label="Redeem"
           active={activeTab === 'redeem'}
           onPress={() => setActiveTab('redeem')}
@@ -121,18 +167,31 @@ function MainApp() {
             />
           }
         />
-        <TabButton
-          label="Akun"
-          active={activeTab === 'account'}
-          onPress={() => setActiveTab('account')}
-          icon={
-            <Settings
-              size={20}
-              color={activeTab === 'account' ? '#38bdf8' : '#64748b'}
-            />
-          }
-        />
       </View>
+
+      <Modal
+        visible={accountOpen}
+        animationType="slide"
+        onRequestClose={() => setAccountOpen(false)}
+      >
+        <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Akun & Pengaturan</Text>
+            <Pressable
+              onPress={() => setAccountOpen(false)}
+              hitSlop={10}
+              style={styles.settingsBtn}
+            >
+              <X size={18} color="#cbd5e1" />
+            </Pressable>
+          </View>
+          <AccountScreen
+            syncMode={syncMode}
+            eventCount={events.length}
+            onResetDemo={resetDemoData}
+          />
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -180,6 +239,18 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#1e293b',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  settingsBtn: {
+    padding: 7,
+    borderRadius: 10,
+    backgroundColor: '#111622',
+    borderWidth: 1,
+    borderColor: '#1e293b',
   },
   appTitle: {
     color: '#f8fafc',
@@ -239,5 +310,19 @@ const styles = StyleSheet.create({
   tabLabelActive: {
     color: '#38bdf8',
     fontWeight: '700',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1e293b',
+  },
+  modalTitle: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '800',
   },
 });

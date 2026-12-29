@@ -8,6 +8,12 @@ export interface GameConfig {
   accentBg: string;
   accentBorder: string;
   redeemUrlBase: string;
+  currencyName: string;
+  pullCost: number;
+  dailyIncome: number;
+  monthlyPassName: string;
+  monthlyPassDailyIncome: number;
+  endgameMonthlyIncome: number;
 }
 
 export const GAME_ORDER: GameId[] = [
@@ -26,6 +32,12 @@ export const GAMES: Record<GameId, GameConfig> = {
     accentBg: 'rgba(56, 189, 248, 0.14)',
     accentBorder: 'rgba(56, 189, 248, 0.35)',
     redeemUrlBase: 'https://genshin.hoyoverse.com/en/gift?code=',
+    currencyName: 'Primogem',
+    pullCost: 160,
+    dailyIncome: 60,
+    monthlyPassName: 'Welkin Moon',
+    monthlyPassDailyIncome: 90,
+    endgameMonthlyIncome: 1600,
   },
   hsr: {
     id: 'hsr',
@@ -35,6 +47,12 @@ export const GAMES: Record<GameId, GameConfig> = {
     accentBg: 'rgba(168, 85, 247, 0.14)',
     accentBorder: 'rgba(168, 85, 247, 0.35)',
     redeemUrlBase: 'https://hsr.hoyoverse.com/gift?code=',
+    currencyName: 'Stellar Jade',
+    pullCost: 160,
+    dailyIncome: 60,
+    monthlyPassName: 'Express Supply Pass',
+    monthlyPassDailyIncome: 90,
+    endgameMonthlyIncome: 2400,
   },
   endfield: {
     id: 'endfield',
@@ -44,6 +62,12 @@ export const GAMES: Record<GameId, GameConfig> = {
     accentBg: 'rgba(251, 191, 36, 0.14)',
     accentBorder: 'rgba(251, 191, 36, 0.35)',
     redeemUrlBase: 'https://endfield.gryphline.com/',
+    currencyName: 'Oroberyl',
+    pullCost: 500,
+    dailyIncome: 200,
+    monthlyPassName: 'Monthly Card',
+    monthlyPassDailyIncome: 200,
+    endgameMonthlyIncome: 3000,
   },
   silver_palace: {
     id: 'silver_palace',
@@ -53,6 +77,12 @@ export const GAMES: Record<GameId, GameConfig> = {
     accentBg: 'rgba(244, 63, 94, 0.14)',
     accentBorder: 'rgba(203, 213, 225, 0.35)',
     redeemUrlBase: 'https://silverpalacetracker.com/en/calendar',
+    currencyName: 'Silver Gem',
+    pullCost: 160,
+    dailyIncome: 60,
+    monthlyPassName: 'Monthly Pass',
+    monthlyPassDailyIncome: 90,
+    endgameMonthlyIncome: 1600,
   },
 };
 

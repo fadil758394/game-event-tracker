@@ -55,3 +55,65 @@ export interface RedeemCode {
   createdAt: number;
   updatedAt: number;
 }
+
+export interface GachaPlan {
+  id: string;
+  gameId: GameId;
+  targetName: string;
+  targetDate: number;
+  currentCurrency: number;
+  currentPulls: number;
+  pityCount: number;
+  guaranteed: boolean;
+  monthlyPass: boolean;
+  targetPulls: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type PullResult = 'won_5050' | 'lost_5050' | 'guaranteed';
+
+export interface PullRecord {
+  id: string;
+  gameId: GameId;
+  itemName: string;
+  pity: number;
+  result: PullResult;
+  pulledAt: number;
+}
+
+export interface OfficialNewsItem {
+  id: string;
+  gameId: GameId;
+  title: string;
+  summary: string;
+  url: string;
+  imageUrl?: string;
+  category: 'notice' | 'event' | 'news';
+  sourceLabel: string;
+  publishedAt: number;
+}
+
+export interface YoutubeVideoItem {
+  id: string;
+  gameId: GameId;
+  title: string;
+  url: string;
+  thumbnailUrl?: string;
+  channelTitle?: string;
+  publishedAt?: string;
+  duration?: string;
+  viewCount?: number;
+}
+
+export interface XPostItem {
+  id: string;
+  gameId: GameId;
+  text: string;
+  url: string;
+  authorHandle?: string;
+  publishedAt?: string;
+  mediaUrl?: string;
+  likeCount?: number;
+  retweetCount?: number;
+}
