@@ -7,6 +7,7 @@ import {
   Newspaper,
   RefreshCw,
 } from 'lucide-react';
+import { MasonryGrid } from '@/components/MasonryGrid';
 import { GAMES, GAME_ORDER } from '@/lib/games';
 import { formatWibDateTime } from '@/lib/time';
 import {
@@ -264,8 +265,10 @@ export function OfficialNewsFeed({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-          {filteredItems.map((item) => {
+        <MasonryGrid
+          items={filteredItems}
+          getKey={(item) => item.id}
+          renderItem={(item) => {
             const game = GAMES[item.gameId];
             const catMeta = NEWS_CATEGORY_META[item.category];
             const proxiedCover =
@@ -275,14 +278,13 @@ export function OfficialNewsFeed({
 
             return (
               <a
-                key={item.id}
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="group flex flex-col overflow-hidden rounded-xl border border-slate-800/85 bg-[#0b0e15] transition hover:border-slate-700 hover:bg-[#0f1420]"
               >
                 {proxiedCover && (
-                  <div className="relative h-36 w-full overflow-hidden border-b border-slate-800/70 bg-slate-950">
+                  <div className="relative w-full overflow-hidden border-b border-slate-800/70 bg-slate-950">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={proxiedCover}
@@ -291,7 +293,7 @@ export function OfficialNewsFeed({
                       onError={() =>
                         setFailedImages((prev) => ({ ...prev, [item.id]: true }))
                       }
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                      className="h-auto w-full object-contain transition duration-300 group-hover:scale-[1.01]"
                     />
                   </div>
                 )}
@@ -341,8 +343,8 @@ export function OfficialNewsFeed({
                 </div>
               </a>
             );
-          })}
-        </div>
+          }}
+        />
       )}
     </div>
   );

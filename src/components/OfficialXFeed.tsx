@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Repeat2,
 } from 'lucide-react';
+import { MasonryGrid } from '@/components/MasonryGrid';
 import { db } from '@/lib/firebase';
 import { GAMES, GAME_ORDER } from '@/lib/games';
 import {
@@ -307,8 +308,10 @@ export function OfficialXFeed({
           Belum ada postingan X JP resmi yang cocok dengan filter saat ini.
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-3.5 md:grid-cols-2">
-          {filteredItems.map((post) => {
+        <MasonryGrid
+          items={filteredItems}
+          getKey={(post) => `${post.gameId}:${post.id}`}
+          renderItem={(post) => {
             const game = GAMES[post.gameId];
             const publishedLabel = formatPublishedLabel(post.publishedAt);
             const isLong = post.text.length > 260;
@@ -322,10 +325,7 @@ export function OfficialXFeed({
             const repliesLabel = formatCompactXCount(post.replies);
 
             return (
-              <article
-                key={`${post.gameId}:${post.id}`}
-                className="flex flex-col overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950/75 transition hover:border-sky-500/35"
-              >
+              <article className="flex flex-col overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950/75 transition hover:border-sky-500/35">
                 <div className="space-y-3 p-3.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
@@ -423,8 +423,8 @@ export function OfficialXFeed({
                 </div>
               </article>
             );
-          })}
-        </div>
+          }}
+        />
       )}
     </div>
   );
