@@ -3,6 +3,23 @@ import {
   claimAllHoYoDailyCheckIn,
 } from '../src/lib/sync/hoyoAutomation';
 
+function getWibHourNow(): number {
+  const hourStr = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    hour12: false,
+  }).format(new Date());
+  const parsed = Number(hourStr);
+  return Number.isFinite(parsed) ? parsed % 24 : 0;
+}
+
+function parseAfterWibHourArg(argv: string[]): number | null {
+  const arg = argv.find((a) => a.startsWith('--after-wib-hour='));
+  if (!arg) return null;
+  const val = Number(arg.split('=')[1]);
+  return Number.isFinite(val) && val >= 0 && val <= 23 ? val : null;
+}
+
 function formatWibNow(): string {
   return `${new Intl.DateTimeFormat('id-ID', {
     timeZone: 'Asia/Jakarta',
@@ -123,11 +140,23 @@ async function notifyResults(results: HoYoCheckInResult[]): Promise<void> {
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
+  const afterWibHour = parseAfterWibHourArg(process.argv);
+  const isManualDispatch = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
   const cookie = process.env.HOYOLAB_COOKIE?.trim();
 
   if (!cookie) {
     console.log('⚙️ HOYOLAB_COOKIE belum diset di environment. Melewati Auto Check-In.');
     return;
+  }
+
+  if (afterWibHour !== null && !isManualDispatch) {
+    const currentWibHour = getWibHourNow();
+    if (currentWibHour < afterWibHour) {
+      console.log(
+        `⏭️ Sekarang ${formatWibNow()} (sebelum ${String(afterWibHour).padStart(2, '0')}:00 WIB) — menunggu slot utama.`
+      );
+      return;
+    }
   }
 
   if (dryRun) {
@@ -144,7 +173,7 @@ async function main() {
 
   const allAlreadyClaimed =
     results.length > 0 && results.every((r) => r.status === 'already_claimed');
-  if (allAlreadyClaimed) {
+  if (allAlreadyClaimed && !isManualDispatch) {
     console.log('   ℹ️ Semua game sudah di-check-in hari ini — lewati notifikasi duplikat.');
   } else {
     await notifyResults(results);
