@@ -98,6 +98,48 @@ async function readExistingFeedDoc<T>(
   }
 }
 
+async function saveSocialFeedDoc<T>(
+  db: Firestore | null,
+  docId: 'youtube' | 'x' | 'instagram' | 'facebook',
+  label: string,
+  unit: string,
+  items: T[],
+  errors: Partial<Record<GameId, string>>,
+  failedCount: number,
+  dryRun: boolean
+): Promise<void> {
+  const hasErrors = Object.keys(errors).length > 0;
+  const allFailed = failedCount >= GAME_ORDER.length;
+
+  if (allFailed || (items.length === 0 && hasErrors)) {
+    console.warn(
+      `   ↳ [${label}] Semua sumber gagal / 0 ${unit} dengan error — data lama di Firestore dipertahankan agar otomatis dicoba ulang pada run berikutnya.`
+    );
+    return;
+  }
+
+  if (!dryRun && db) {
+    const nowMs = Date.now();
+    await db.collection(SOCIAL_FEEDS_COLLECTION).doc(docId).set(
+      {
+        feedId: docId,
+        items,
+        fetchedAt: nowMs,
+        sourceErrors: errors,
+        updatedAt: Timestamp.fromMillis(nowMs),
+      },
+      { merge: true }
+    );
+    console.log(
+      `   ↳ [${label}] Tersimpan di Firestore (${SOCIAL_FEEDS_COLLECTION}/${docId}): ${items.length} ${unit}.`
+    );
+  } else {
+    console.log(
+      `   ↳ [${label}][DRY RUN] Total ${unit} siap simpan: ${items.length}.`
+    );
+  }
+}
+
 export async function syncSocialFeeds(
   db: Firestore | null,
   options?: {
@@ -146,24 +188,16 @@ export async function syncSocialFeeds(
     mergeItemsByGame(existingYt, ytIncoming, ytFailed)
   );
 
-  if (!dryRun && db) {
-    const nowMs = Date.now();
-    await db.collection(SOCIAL_FEEDS_COLLECTION).doc('youtube').set(
-      {
-        feedId: 'youtube',
-        items: mergedYt,
-        fetchedAt: nowMs,
-        sourceErrors: ytErrors,
-        updatedAt: Timestamp.fromMillis(nowMs),
-      },
-      { merge: true }
-    );
-    console.log(
-      `   ↳ [YouTube] Tersimpan di Firestore (${SOCIAL_FEEDS_COLLECTION}/youtube): ${mergedYt.length} video.`
-    );
-  } else {
-    console.log(`   ↳ [YouTube][DRY RUN] Total video siap simpan: ${mergedYt.length}.`);
-  }
+  await saveSocialFeedDoc(
+    db,
+    'youtube',
+    'YouTube',
+    'video',
+    mergedYt,
+    ytErrors,
+    ytFailed.size,
+    dryRun
+  );
 
   if (!apiKey) {
     console.log(
@@ -219,26 +253,16 @@ export async function syncSocialFeeds(
       mergeItemsByGame(existingX, xIncoming, xFailed)
     );
 
-    if (!dryRun && db) {
-      const nowMs = Date.now();
-      await db.collection(SOCIAL_FEEDS_COLLECTION).doc('x').set(
-        {
-          feedId: 'x',
-          items: mergedX,
-          fetchedAt: nowMs,
-          sourceErrors: xErrors,
-          updatedAt: Timestamp.fromMillis(nowMs),
-        },
-        { merge: true }
-      );
-      console.log(
-        `   ↳ [X JP] Tersimpan di Firestore (${SOCIAL_FEEDS_COLLECTION}/x): ${mergedX.length} postingan.`
-      );
-    } else {
-      console.log(
-        `   ↳ [X JP][DRY RUN] Total postingan siap simpan: ${mergedX.length}.`
-      );
-    }
+    await saveSocialFeedDoc(
+      db,
+      'x',
+      'X JP',
+      'postingan',
+      mergedX,
+      xErrors,
+      xFailed.size,
+      dryRun
+    );
   }
 
   // 3. Instagram Official via Monid Free sft /free/instagram/posts ($0, tiap 4 jam)
@@ -287,26 +311,16 @@ export async function syncSocialFeeds(
       mergeItemsByGame(existingIg, igIncoming, igFailed)
     );
 
-    if (!dryRun && db) {
-      const nowMs = Date.now();
-      await db.collection(SOCIAL_FEEDS_COLLECTION).doc('instagram').set(
-        {
-          feedId: 'instagram',
-          items: mergedIg,
-          fetchedAt: nowMs,
-          sourceErrors: igErrors,
-          updatedAt: Timestamp.fromMillis(nowMs),
-        },
-        { merge: true }
-      );
-      console.log(
-        `   ↳ [Instagram] Tersimpan di Firestore (${SOCIAL_FEEDS_COLLECTION}/instagram): ${mergedIg.length} postingan.`
-      );
-    } else {
-      console.log(
-        `   ↳ [Instagram][DRY RUN] Total postingan siap simpan: ${mergedIg.length}.`
-      );
-    }
+    await saveSocialFeedDoc(
+      db,
+      'instagram',
+      'Instagram',
+      'postingan',
+      mergedIg,
+      igErrors,
+      igFailed.size,
+      dryRun
+    );
   }
 
   // 4. Facebook Official Pages (ID) via Monid Litescrape /facebook/page-posts (tiap 24 jam)
@@ -357,24 +371,14 @@ export async function syncSocialFeeds(
     mergeItemsByGame(existingFb, fbIncoming, fbFailed)
   );
 
-  if (!dryRun && db) {
-    const nowMs = Date.now();
-    await db.collection(SOCIAL_FEEDS_COLLECTION).doc('facebook').set(
-      {
-        feedId: 'facebook',
-        items: mergedFb,
-        fetchedAt: nowMs,
-        sourceErrors: fbErrors,
-        updatedAt: Timestamp.fromMillis(nowMs),
-      },
-      { merge: true }
-    );
-    console.log(
-      `   ↳ [Facebook] Tersimpan di Firestore (${SOCIAL_FEEDS_COLLECTION}/facebook): ${mergedFb.length} postingan.`
-    );
-  } else {
-    console.log(
-      `   ↳ [Facebook][DRY RUN] Total postingan siap simpan: ${mergedFb.length}.`
-    );
-  }
+  await saveSocialFeedDoc(
+    db,
+    'facebook',
+    'Facebook',
+    'postingan',
+    mergedFb,
+    fbErrors,
+    fbFailed.size,
+    dryRun
+  );
 }

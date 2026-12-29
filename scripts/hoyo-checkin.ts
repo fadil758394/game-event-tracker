@@ -67,6 +67,10 @@ async function notifyResults(results: HoYoCheckInResult[]): Promise<void> {
   const hasFailure = results.some(
     (r) => r.status === 'error' || r.status === 'auth_error' || r.status === 'captcha'
   );
+  const hasAuthError = results.some((r) => r.status === 'auth_error');
+  const authHint = hasAuthError
+    ? 'Perbarui secret `HOYOLAB_COOKIE` di GitHub Settings → Secrets and variables → Actions.'
+    : '';
   const nowStr = formatWibNow();
   const tasks: Array<Promise<void>> = [];
 
@@ -74,6 +78,9 @@ async function notifyResults(results: HoYoCheckInResult[]): Promise<void> {
     const lines = results.map(
       (r) => `${statusIcon(r.status)} **${r.gameLabel}** — ${r.message}`
     );
+    if (authHint) {
+      lines.push('', `🔧 ${authHint}`);
+    }
     tasks.push(
       fetch(discordWebhook, {
         method: 'POST',
@@ -87,7 +94,7 @@ async function notifyResults(results: HoYoCheckInResult[]): Promise<void> {
                 : '🎁 Auto Daily Check-In HoYoLAB Selesai',
               description: lines.join('\n'),
               url: appUrl || undefined,
-              color: hasFailure ? 0xf59e0b : 0x10b981,
+              color: hasAuthError ? 0xef4444 : hasFailure ? 0xf59e0b : 0x10b981,
               footer: { text: `GitHub Actions Cron • ${nowStr}` },
             },
           ],
@@ -109,6 +116,9 @@ async function notifyResults(results: HoYoCheckInResult[]): Promise<void> {
           `${statusIcon(r.status)} <b>${escapeHtml(r.gameLabel)}</b>: ${escapeHtml(r.message)}`
       ),
     ];
+    if (authHint) {
+      lines.push('', `🔧 ${escapeHtml(authHint)}`);
+    }
     if (appUrl) {
       lines.push('', `<a href="${escapeHtml(appUrl)}">Buka Game Event Calendar</a>`);
     }
