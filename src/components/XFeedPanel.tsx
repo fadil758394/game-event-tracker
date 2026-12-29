@@ -8,11 +8,13 @@ import {
   ChevronUp,
   ExternalLink,
   Globe,
+  LayoutGrid,
   Newspaper,
   Pin,
   Plus,
   Tv,
 } from 'lucide-react';
+import { AllOfficialFeeds } from '@/components/AllOfficialFeeds';
 import { OfficialFacebookFeed } from '@/components/OfficialFacebookFeed';
 import { OfficialInstagramFeed } from '@/components/OfficialInstagramFeed';
 import { OfficialNewsFeed } from '@/components/OfficialNewsFeed';
@@ -32,7 +34,7 @@ interface XFeedPanelProps {
   onDeletePost: (postId: string) => Promise<void>;
 }
 
-type ActiveSubTab = 'news' | 'x' | 'instagram' | 'youtube' | 'facebook' | 'pinned';
+type ActiveSubTab = 'all' | 'news' | 'x' | 'instagram' | 'youtube' | 'facebook' | 'pinned';
 
 export function XFeedPanel({
   selectedGames,
@@ -43,7 +45,7 @@ export function XFeedPanel({
   onDeletePost,
 }: XFeedPanelProps) {
   const [expanded, setExpanded] = useState(true);
-  const [subTab, setSubTab] = useState<ActiveSubTab>('news');
+  const [subTab, setSubTab] = useState<ActiveSubTab>('all');
   const [pinModalOpen, setPinModalOpen] = useState(false);
 
   const visibleGameIds = useMemo(
@@ -92,7 +94,7 @@ export function XFeedPanel({
             </h2>
             <p className="text-xs text-slate-400">
               Feed pengumuman resmi 4 game, X JP (Litescrape), Instagram ($0
-              Monid), YouTube (RSS), Facebook ID (Litescrape), &amp; pin post X
+              Monid), YouTube ($0 Monid), Facebook ID (Litescrape), &amp; pin post X
             </p>
           </div>
         </button>
@@ -169,9 +171,22 @@ export function XFeedPanel({
             </div>
           )}
 
-          {/* Sub-tab switcher: Berita Resmi -> X JP -> IG -> YT -> FB -> Pin X */}
+          {/* Sub-tab switcher: Semua -> Berita Resmi -> X JP -> IG -> YT -> FB -> Pin X */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex flex-wrap rounded-xl border border-slate-800 bg-slate-950/80 p-1">
+              <button
+                id="tab-official-all"
+                type="button"
+                onClick={() => setSubTab('all')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  subTab === 'all'
+                    ? 'bg-slate-800 text-slate-100 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5 text-emerald-400" />
+                Semua
+              </button>
               <button
                 id="tab-official-news"
                 type="button"
@@ -256,7 +271,12 @@ export function XFeedPanel({
             </div>
           </div>
 
-          {subTab === 'news' ? (
+          {subTab === 'all' ? (
+            <AllOfficialFeeds
+              selectedGames={selectedGames}
+              searchQuery={searchQuery}
+            />
+          ) : subTab === 'news' ? (
             <OfficialNewsFeed
               selectedGames={selectedGames}
               searchQuery={searchQuery}
