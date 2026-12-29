@@ -39,3 +39,23 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# android twa & signing keys
+*.keystore
+*.jks
+*.apk
+*.aab
+/android-twa/app/
+/android-twa/build/
+/android-twa/.gradle/
+/android-twa/gradle/
+/android-twa/gradlew
+/android-twa/gradlew.bat
+/android-twa/build.gradle
+/android-twa/settings.gradle
+/android-twa/gradle.properties
+/android-twa/local.properties
+/android-twa/app-release-bundle.aab
+/android-twa/app-release-signed.apk
+/android-twa/app-release-unsigned-aligned.apk
+
