@@ -13,6 +13,7 @@ import {
 } from 'lucide-react-native';
 import { useChecklist } from './src/hooks/useChecklist';
 import { useLiveClock } from './src/hooks/useClock';
+import { useEndgamePrefarm } from './src/hooks/useEndgamePrefarm';
 import { useEvents } from './src/hooks/useEvents';
 import { useGachaData } from './src/hooks/useGachaData';
 import { useRedeemCodes } from './src/hooks/useRedeemCodes';
@@ -34,6 +35,15 @@ function MainApp() {
   const { events, syncMode, toggleCompleted, addQuickEvent, resetDemoData } =
     useEvents();
   const { checkedMap, toggleTask } = useChecklist();
+  const {
+    endgame,
+    prefarm,
+    stepEndgameStars,
+    toggleEndgameFullClear,
+    stepPrefarmCount,
+    addPrefarmItem,
+    deletePrefarmItem,
+  } = useEndgamePrefarm();
   const { codes, toggleClaimed, addCode } = useRedeemCodes();
   const { plans, pulls, addPlan, deletePlan, addPull, deletePull } =
     useGachaData();
@@ -60,7 +70,7 @@ function MainApp() {
                 syncMode === 'cloud' && styles.modeBadgeTextCloud,
               ]}
             >
-              {syncMode === 'cloud' ? 'Cloud' : 'v1.1'}
+              {syncMode === 'cloud' ? 'Cloud' : 'v1.2'}
             </Text>
           </View>
           <Pressable
@@ -87,6 +97,13 @@ function MainApp() {
             checkedMap={checkedMap}
             nowMs={nowMs}
             onToggleTask={toggleTask}
+            endgame={endgame}
+            onStepEndgameStars={stepEndgameStars}
+            onToggleEndgameFullClear={toggleEndgameFullClear}
+            prefarm={prefarm}
+            onStepPrefarmCount={stepPrefarmCount}
+            onAddPrefarm={addPrefarmItem}
+            onDeletePrefarm={deletePrefarmItem}
           />
         )}
         {activeTab === 'gacha' && (
@@ -187,7 +204,7 @@ function MainApp() {
           </View>
           <AccountScreen
             syncMode={syncMode}
-            eventCount={events.length}
+            events={events}
             onResetDemo={resetDemoData}
           />
         </SafeAreaView>

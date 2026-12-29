@@ -194,10 +194,12 @@ export function useEvents() {
             startTime: Timestamp.fromMillis(newEvent.startTime),
             endTime: Timestamp.fromMillis(newEvent.endTime),
             description: newEvent.description ?? '',
+            sourceUrl: '',
             source: 'manual',
             completed: false,
             completedAt: null,
             isHidden: false,
+            lastScrapedAt: null,
             createdAt: Timestamp.fromMillis(now),
             updatedAt: Timestamp.fromMillis(now),
           });

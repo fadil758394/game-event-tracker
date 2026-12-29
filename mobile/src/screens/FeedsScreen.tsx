@@ -12,7 +12,9 @@ import {
   View,
 } from 'react-native';
 import {
+  Camera,
   ExternalLink,
+  Globe,
   Newspaper,
   PlayCircle,
   RefreshCw,
@@ -28,7 +30,28 @@ import {
   YoutubeVideoItem,
 } from '../types/event';
 
-type FeedSource = 'news' | 'youtube' | 'x';
+type FeedSource = 'news' | 'youtube' | 'x' | 'instagram' | 'facebook';
+
+interface InstagramApiItem {
+  id: string;
+  gameId: GameId;
+  handle?: string;
+  authorName?: string;
+  caption?: string;
+  url: string;
+  imageUrl?: string | null;
+  publishedAt?: string | null;
+}
+
+interface FacebookApiItem {
+  id: string;
+  gameId: GameId;
+  pageName?: string;
+  text?: string;
+  url: string;
+  imageUrl?: string | null;
+  publishedAt?: string | null;
+}
 
 interface UnifiedFeedItem {
   id: string;
@@ -40,6 +63,14 @@ interface UnifiedFeedItem {
   badge: string;
   timestampMs?: number;
 }
+
+const FEED_SOURCES: Array<{ key: FeedSource; label: string }> = [
+  { key: 'news', label: 'Berita' },
+  { key: 'youtube', label: 'YouTube' },
+  { key: 'x', label: 'X JP' },
+  { key: 'instagram', label: 'Instagram' },
+  { key: 'facebook', label: 'Facebook' },
+];
 
 export function FeedsScreen() {
   const [source, setSource] = useState<FeedSource>('news');
@@ -59,14 +90,15 @@ export function FeedsScreen() {
       setError(null);
 
       try {
-        const endpoint =
-          targetSource === 'news'
-            ? '/api/news'
-            : targetSource === 'youtube'
-            ? '/api/youtube-feed'
-            : '/api/x-feed';
+        const endpointMap: Record<FeedSource, string> = {
+          news: '/api/news',
+          youtube: '/api/youtube-feed',
+          x: '/api/x-feed',
+          instagram: '/api/instagram-feed',
+          facebook: '/api/facebook-feed',
+        };
 
-        const res = await fetch(`${API_BASE_URL}${endpoint}`);
+        const res = await fetch(`${API_BASE_URL}${endpointMap[targetSource]}`);
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
@@ -104,7 +136,7 @@ export function FeedsScreen() {
               timestampMs: v.publishedAt ? Date.parse(v.publishedAt) : undefined,
             }))
           );
-        } else {
+        } else if (targetSource === 'x') {
           const raw: XPostItem[] = Array.isArray(json.items) ? json.items : [];
           setItems(
             raw.map((p) => ({
@@ -116,6 +148,42 @@ export function FeedsScreen() {
               imageUrl: p.mediaUrl,
               badge: 'X Official',
               timestampMs: p.publishedAt ? Date.parse(p.publishedAt) : undefined,
+            }))
+          );
+        } else if (targetSource === 'instagram') {
+          const raw: InstagramApiItem[] = Array.isArray(json.items)
+            ? json.items
+            : [];
+          setItems(
+            raw.map((ig) => ({
+              id: `ig-${ig.gameId}-${ig.id}`,
+              gameId: ig.gameId,
+              title: ig.caption || ig.authorName || 'Instagram Post',
+              subtitle: ig.handle ? `@${ig.handle}` : ig.authorName,
+              url: ig.url,
+              imageUrl: ig.imageUrl || undefined,
+              badge: 'Instagram',
+              timestampMs: ig.publishedAt
+                ? Date.parse(ig.publishedAt)
+                : undefined,
+            }))
+          );
+        } else {
+          const raw: FacebookApiItem[] = Array.isArray(json.items)
+            ? json.items
+            : [];
+          setItems(
+            raw.map((fb) => ({
+              id: `fb-${fb.gameId}-${fb.id}`,
+              gameId: fb.gameId,
+              title: fb.text || fb.pageName || 'Facebook Post',
+              subtitle: fb.pageName,
+              url: fb.url,
+              imageUrl: fb.imageUrl || undefined,
+              badge: 'Facebook ID',
+              timestampMs: fb.publishedAt
+                ? Date.parse(fb.publishedAt)
+                : undefined,
             }))
           );
         }
@@ -142,66 +210,51 @@ export function FeedsScreen() {
     return items.filter((item) => item.gameId === selectedGame);
   }, [items, selectedGame]);
 
+  const renderSourceIcon = (key: FeedSource, active: boolean) => {
+    const color = active ? '#090b10' : '#94a3b8';
+    switch (key) {
+      case 'news':
+        return <Newspaper size={14} color={color} />;
+      case 'youtube':
+        return <PlayCircle size={14} color={color} />;
+      case 'x':
+        return <Share2 size={14} color={color} />;
+      case 'instagram':
+        return <Camera size={14} color={color} />;
+      case 'facebook':
+        return <Globe size={14} color={color} />;
+    }
+  };
+
   return (
     <View style={styles.container}>
-      <View style={styles.sourceTabs}>
-        <Pressable
-          onPress={() => setSource('news')}
-          style={[
-            styles.sourceTab,
-            source === 'news' && styles.sourceTabActive,
-          ]}
-        >
-          <Newspaper
-            size={14}
-            color={source === 'news' ? '#090b10' : '#94a3b8'}
-          />
-          <Text
-            style={[
-              styles.sourceTabText,
-              source === 'news' && styles.sourceTabTextActive,
-            ]}
-          >
-            Berita Resmi
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => setSource('youtube')}
-          style={[
-            styles.sourceTab,
-            source === 'youtube' && styles.sourceTabActive,
-          ]}
-        >
-          <PlayCircle
-            size={14}
-            color={source === 'youtube' ? '#090b10' : '#94a3b8'}
-          />
-          <Text
-            style={[
-              styles.sourceTabText,
-              source === 'youtube' && styles.sourceTabTextActive,
-            ]}
-          >
-            YouTube
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => setSource('x')}
-          style={[styles.sourceTab, source === 'x' && styles.sourceTabActive]}
-        >
-          <Share2 size={14} color={source === 'x' ? '#090b10' : '#94a3b8'} />
-          <Text
-            style={[
-              styles.sourceTabText,
-              source === 'x' && styles.sourceTabTextActive,
-            ]}
-          >
-            X Official
-          </Text>
-        </Pressable>
-      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.sourceScroll}
+        contentContainerStyle={styles.sourceContent}
+      >
+        {FEED_SOURCES.map((s) => {
+          const active = source === s.key;
+          return (
+            <Pressable
+              key={s.key}
+              onPress={() => setSource(s.key)}
+              style={[styles.sourceTab, active && styles.sourceTabActive]}
+            >
+              {renderSourceIcon(s.key, active)}
+              <Text
+                style={[
+                  styles.sourceTabText,
+                  active && styles.sourceTabTextActive,
+                ]}
+              >
+                {s.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       <ScrollView
         horizontal
@@ -345,19 +398,15 @@ export function FeedsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  sourceTabs: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    gap: 8,
-    marginBottom: 10,
-  },
+  sourceScroll: { maxHeight: 44, marginBottom: 8 },
+  sourceContent: { paddingHorizontal: 16, gap: 8, alignItems: 'center' },
   sourceTab: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 9,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: 10,
     backgroundColor: '#111622',
     borderWidth: 1,
@@ -369,7 +418,7 @@ const styles = StyleSheet.create({
   },
   sourceTabText: { color: '#94a3b8', fontSize: 12, fontWeight: '700' },
   sourceTabTextActive: { color: '#090b10' },
-  filterBar: { maxHeight: 44, marginBottom: 8 },
+  filterBar: { maxHeight: 42, marginBottom: 8 },
   filterContent: { paddingHorizontal: 16, gap: 8, alignItems: 'center' },
   filterChip: {
     flexDirection: 'row',

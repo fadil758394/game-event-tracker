@@ -105,6 +105,7 @@ export function useChecklist() {
       if (syncMode === 'cloud' && db) {
         try {
           await setDoc(doc(db, 'daily_checklist', taskId), {
+            taskId,
             checkedAt: currentlyChecked ? null : Timestamp.fromMillis(now),
             updatedAt: Timestamp.fromMillis(now),
           });

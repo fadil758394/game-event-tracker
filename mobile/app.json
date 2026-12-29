@@ -2,7 +2,7 @@
   "expo": {
     "name": "Game Events",
     "slug": "game-event-tracker",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -18,13 +18,22 @@
     },
     "android": {
       "package": "id.fadil.gameeventtracker.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#090b10",
         "foregroundImage": "./assets/adaptive-icon.png"
       },
       "predictiveBackGestureEnabled": false
     },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#38bdf8"
+        }
+      ]
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     }

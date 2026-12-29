@@ -1,14 +1,18 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Linking,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  Bell,
+  BellRing,
   Cloud,
   ExternalLink,
   HardDrive,
@@ -16,18 +20,72 @@ import {
   Smartphone,
 } from 'lucide-react-native';
 import { API_BASE_URL, isFirebaseConfigured } from '../lib/firebase';
+import {
+  cancelAllReminders,
+  scheduleGameReminders,
+  sendTestNotification,
+} from '../lib/notifications';
+import { GameEvent } from '../types/event';
+
+const REMINDER_ENABLED_KEY = 'game-event-tracker-mobile-reminders-v1';
 
 interface AccountScreenProps {
   syncMode: 'local' | 'cloud';
-  eventCount: number;
+  events: GameEvent[];
   onResetDemo: () => Promise<void>;
 }
 
 export function AccountScreen({
   syncMode,
-  eventCount,
+  events,
   onResetDemo,
 }: AccountScreenProps) {
+  const [remindersEnabled, setRemindersEnabled] = useState(false);
+  const [reminderStatus, setReminderStatus] = useState<string>('');
+
+  useEffect(() => {
+    AsyncStorage.getItem(REMINDER_ENABLED_KEY)
+      .then((val) => {
+        if (val === 'true') setRemindersEnabled(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleToggleReminders = async (next: boolean) => {
+    if (next) {
+      const res = await scheduleGameReminders(events);
+      if (!res.granted) {
+        Alert.alert(
+          'Izin Notifikasi Ditolak',
+          'Aktifkan izin notifikasi untuk Game Events di Pengaturan Android terlebih dahulu.'
+        );
+        return;
+      }
+      setRemindersEnabled(true);
+      setReminderStatus(
+        `${res.scheduledCount} pengingat aktif (Daily 02:00 WIB + H-1 Event)`
+      );
+      await AsyncStorage.setItem(REMINDER_ENABLED_KEY, 'true');
+    } else {
+      await cancelAllReminders();
+      setRemindersEnabled(false);
+      setReminderStatus('Pengingat otomatis dimatikan.');
+      await AsyncStorage.setItem(REMINDER_ENABLED_KEY, 'false');
+    }
+  };
+
+  const handleTestNotification = async () => {
+    const ok = await sendTestNotification();
+    if (!ok) {
+      Alert.alert(
+        'Izin Notifikasi Ditolak',
+        'Aktifkan izin notifikasi di Pengaturan Android agar pengingat dapat muncul.'
+      );
+      return;
+    }
+    setReminderStatus('Notifikasi tes dikirim! Akan muncul dalam 2 detik.');
+  };
+
   const handleReset = () => {
     Alert.alert(
       'Reset Data Demo Lokal?',
@@ -51,6 +109,35 @@ export function AccountScreen({
       contentContainerStyle={styles.content}
     >
       <View style={styles.card}>
+        <View style={styles.rowBetween}>
+          <View style={styles.row}>
+            <Bell size={22} color="#fbbf24" />
+            <View style={styles.rowText}>
+              <Text style={styles.cardTitle}>Pengingat Notifikasi Android</Text>
+              <Text style={styles.cardDesc}>
+                Otomatis ingatkan Daily Reset (02:00 WIB) & H-1 sebelum event
+                prioritas berakhir.
+              </Text>
+            </View>
+          </View>
+          <Switch
+            value={remindersEnabled}
+            onValueChange={handleToggleReminders}
+            trackColor={{ false: '#334155', true: '#38bdf8' }}
+          />
+        </View>
+
+        {reminderStatus ? (
+          <Text style={styles.statusText}>{reminderStatus}</Text>
+        ) : null}
+
+        <Pressable onPress={handleTestNotification} style={styles.testNotifBtn}>
+          <BellRing size={15} color="#fbbf24" />
+          <Text style={styles.testNotifText}>Tes Notifikasi Sekarang</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.card}>
         <View style={styles.row}>
           {syncMode === 'cloud' ? (
             <Cloud size={22} color="#34d399" />
@@ -68,7 +155,7 @@ export function AccountScreen({
                 ? 'Terhubung langsung ke koleksi Firestore yang sama dengan versi web.'
                 : isFirebaseConfigured
                 ? 'Firebase terdeteksi, namun data memakai penyimpanan lokal Android sampai login owner diaktifkan.'
-                : 'Semua perubahan event, checklist, dan kode redeem tersimpan lokal di perangkat Android (AsyncStorage).'}
+                : 'Semua perubahan event, checklist, endgame, prefarm, gacha, dan kode redeem tersimpan lokal di perangkat Android.'}
             </Text>
           </View>
         </View>
@@ -78,10 +165,10 @@ export function AccountScreen({
         <View style={styles.row}>
           <Smartphone size={22} color="#a855f7" />
           <View style={styles.rowText}>
-            <Text style={styles.cardTitle}>Aplikasi Android Native (v1.1.0)</Text>
+            <Text style={styles.cardTitle}>Aplikasi Android Native (v1.2.0)</Text>
             <Text style={styles.cardDesc}>
               Dibangun 100% native dengan React Native (Expo SDK 58) • Zona waktu
-              WIB (UTC+7) • {eventCount} event tersimpan.
+              WIB (UTC+7) • {events.length} event tersimpan.
             </Text>
           </View>
         </View>
@@ -112,11 +199,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#1e293b',
     padding: 16,
+    gap: 10,
   },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 },
   rowText: { flex: 1, gap: 4 },
   cardTitle: { color: '#f8fafc', fontSize: 15, fontWeight: '700' },
   cardDesc: { color: '#94a3b8', fontSize: 13, lineHeight: 19 },
+  statusText: { color: '#34d399', fontSize: 12, fontWeight: '600' },
+  testNotifBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.35)',
+    backgroundColor: 'rgba(251, 191, 36, 0.1)',
+  },
+  testNotifText: { color: '#fbbf24', fontSize: 13, fontWeight: '700' },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
