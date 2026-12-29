@@ -4,13 +4,17 @@ on:
   schedule:
     # Jadwal WIB (UTC+7):
     # - 08:00 WIB = 01:00 UTC
-    # - 12:00 WIB = 05:00 UTC
-    # - 18:00 WIB = 11:00 UTC
-    # - 19:30 WIB = 12:30 UTC
+    # - 11:00 WIB = 04:00 UTC
+    # - 14:00 WIB = 07:00 UTC
+    # - 17:00 WIB = 10:00 UTC
+    # - 19:00 WIB = 12:00 UTC
+    # - 22:00 WIB = 15:00 UTC
     - cron: '0 1 * * *'
-    - cron: '0 5 * * *'
-    - cron: '0 11 * * *'
-    - cron: '30 12 * * *'
+    - cron: '0 4 * * *'
+    - cron: '0 7 * * *'
+    - cron: '0 10 * * *'
+    - cron: '0 12 * * *'
+    - cron: '0 15 * * *'
   workflow_dispatch:
 
 permissions:

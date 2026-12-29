@@ -221,7 +221,7 @@ export async function syncSocialFeeds(
   const apiKey = (options?.apiKey ?? process.env.MONID_API_KEY ?? '').trim();
   const dryRun = Boolean(options?.dryRun);
 
-  // 1. YouTube Official (dijalankan oleh workflow terjadwal khusus: 08:00, 12:00, 18:00, 19:30 WIB)
+  // 1. YouTube Official (dijalankan oleh workflow terjadwal khusus: 08:00, 11:00, 14:00, 17:00, 19:00, 22:00 WIB)
   if (options?.includeYoutube) {
     await syncYoutubeFeed(db, { dryRun, apiKey, preferRss: false });
   }
