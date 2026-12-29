@@ -327,6 +327,17 @@ export function OfficialXFeed({
             return (
               <article className="flex flex-col overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950/75 transition hover:border-sky-500/35">
                 <div className="space-y-3 p-3.5">
+                  {post.isRetweet && (
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-400/90">
+                      <Repeat2 className="h-3 w-3 shrink-0" />
+                      <span>
+                        Di-repost oleh @
+                        {post.retweetedByHandle ||
+                          OFFICIAL_X_ACCOUNTS[post.gameId].handle}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span

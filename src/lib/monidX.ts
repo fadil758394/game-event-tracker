@@ -15,6 +15,8 @@ export interface XPostItem {
   retweets: number | null;
   replies: number | null;
   views: number | null;
+  isRetweet?: boolean;
+  retweetedByHandle?: string | null;
 }
 
 export interface XFeedResponse {
@@ -145,11 +147,22 @@ function isRenderableImageUrl(value: unknown): value is string {
  * (menolak akun bahasa lain seperti @honkaistarrail EN atau @honkaisr_id).
  */
 export function isOfficialXPostForGame(
-  post: Pick<XPostItem, 'gameId' | 'authorHandle' | 'url'>,
+  post: Pick<
+    XPostItem,
+    'gameId' | 'authorHandle' | 'url' | 'isRetweet' | 'retweetedByHandle'
+  >,
   gameId: GameId = post.gameId
 ): boolean {
   const expected = OFFICIAL_X_ACCOUNTS[gameId]?.handle.toLowerCase();
   if (!expected) return false;
+
+  if (post.isRetweet) {
+    const rtBy = (post.retweetedByHandle || '')
+      .trim()
+      .replace(/^@/, '')
+      .toLowerCase();
+    return rtBy === expected;
+  }
 
   const handle = (post.authorHandle || '').trim().replace(/^@/, '').toLowerCase();
   if (!handle || handle !== expected) {
@@ -298,11 +311,29 @@ export function normalizeLitescrapeXPosts(
     if (!row || typeof row !== 'object') continue;
     const r = row as Record<string, unknown>;
 
-    const rawUrl =
+    const nestedRtCandidate =
+      r.retweeted_tweet ??
+      r.reposted_tweet ??
+      r.retweeted_post ??
+      r.reposted_post ??
+      r.retweeted_status ??
+      r.repost;
+    const rtObj =
+      nestedRtCandidate && typeof nestedRtCandidate === 'object'
+        ? (nestedRtCandidate as Record<string, unknown>)
+        : null;
+
+    const rawOuterUrl =
       (typeof r.url === 'string' && r.url.trim()) ||
       (typeof r.tweet_url === 'string' && r.tweet_url.trim()) ||
       (typeof r.permalink === 'string' && r.permalink.trim()) ||
       '';
+    const rawRtUrl =
+      (typeof rtObj?.url === 'string' && rtObj.url.trim()) ||
+      (typeof rtObj?.tweet_url === 'string' && rtObj.tweet_url.trim()) ||
+      (typeof rtObj?.permalink === 'string' && rtObj.permalink.trim()) ||
+      '';
+    const rawUrl = rawRtUrl || rawOuterUrl;
 
     const rawId =
       (typeof r.id === 'string' && r.id.trim()) ||
@@ -310,63 +341,87 @@ export function normalizeLitescrapeXPosts(
       (typeof r.id_str === 'string' && r.id_str.trim()) ||
       (typeof r.tweet_id === 'string' && r.tweet_id.trim()) ||
       (typeof r.tweet_id === 'number' && String(r.tweet_id)) ||
-      (rawUrl ? extractTweetIdFromUrl(rawUrl) : null) ||
+      (rawOuterUrl ? extractTweetIdFromUrl(rawOuterUrl) : null) ||
+      (rawRtUrl ? extractTweetIdFromUrl(rawRtUrl) : null) ||
       '';
 
     if (!rawId || seen.has(rawId)) continue;
     seen.add(rawId);
 
-    const text =
+    const outerText =
       (typeof r.text === 'string' && r.text.trim()) ||
       (typeof r.full_text === 'string' && r.full_text.trim()) ||
       (typeof r.content === 'string' && r.content.trim()) ||
       (typeof r.caption === 'string' && r.caption.trim()) ||
       '';
+    const rtText =
+      (typeof rtObj?.text === 'string' && rtObj.text.trim()) ||
+      (typeof rtObj?.full_text === 'string' && rtObj.full_text.trim()) ||
+      (typeof rtObj?.content === 'string' && rtObj.content.trim()) ||
+      '';
 
-    const imageUrl = extractImageUrl(r);
+    const rtPrefixMatch = outerText.match(/^RT\s+@([A-Za-z0-9_]+):\s*([\s\S]*)$/i);
+    const hasRtFlag =
+      r.is_retweet === true ||
+      r.is_repost === true ||
+      r.isRetweet === true ||
+      r.isRepost === true ||
+      r.type === 'retweet' ||
+      r.type === 'repost' ||
+      Boolean(rtObj) ||
+      Boolean(rtPrefixMatch);
+
+    const src = rtObj ?? r;
+    const imageUrl =
+      (rtObj ? extractImageUrl(rtObj) : null) ?? extractImageUrl(r);
+
+    let text = rtText || outerText;
+    if (!rtText && rtPrefixMatch) {
+      text = rtPrefixMatch[2].trim() || outerText;
+    }
+
     if (!text && !imageUrl && !rawUrl) continue;
 
     const authorObj =
-      r.author && typeof r.author === 'object'
-        ? (r.author as Record<string, unknown>)
-        : r.user && typeof r.user === 'object'
-          ? (r.user as Record<string, unknown>)
+      src.author && typeof src.author === 'object'
+        ? (src.author as Record<string, unknown>)
+        : src.user && typeof src.user === 'object'
+          ? (src.user as Record<string, unknown>)
           : null;
-
-    const authorName =
-      (typeof authorObj?.name === 'string' && authorObj.name.trim()) ||
-      (typeof r.author_name === 'string' && r.author_name.trim()) ||
-      (typeof r.authorName === 'string' && r.authorName.trim()) ||
-      cfg.displayName;
 
     const rawAuthorHandle =
       (typeof authorObj?.username === 'string' && authorObj.username.trim()) ||
       (typeof authorObj?.screen_name === 'string' &&
         authorObj.screen_name.trim()) ||
-      (typeof r.author === 'string' && r.author.trim()) ||
-      (typeof r.author_handle === 'string' && r.author_handle.trim()) ||
-      (typeof r.authorHandle === 'string' && r.authorHandle.trim()) ||
-      (typeof r.username === 'string' && r.username.trim()) ||
+      (typeof src.author === 'string' && src.author.trim()) ||
+      (typeof src.author_handle === 'string' && src.author_handle.trim()) ||
+      (typeof src.authorHandle === 'string' && src.authorHandle.trim()) ||
+      (typeof src.username === 'string' && src.username.trim()) ||
       (rawUrl ? extractHandleFromUrl(rawUrl) : null) ||
       cfg.handle;
 
-    const authorHandle = rawAuthorHandle.replace(/^@/, '');
+    let authorHandle = rawAuthorHandle.replace(/^@/, '');
+    let authorName =
+      (typeof authorObj?.name === 'string' && authorObj.name.trim()) ||
+      (typeof src.author_name === 'string' && src.author_name.trim()) ||
+      (typeof src.authorName === 'string' && src.authorName.trim()) ||
+      cfg.displayName;
 
-    // Tolak tweet dari akun bahasa lain / bukan akun resmi JP yang diminta
-    if (authorHandle.toLowerCase() !== expectedHandleLower) {
-      continue;
+    // Jika format teks "RT @akun_asli: ..." tanpa nested object, tampilkan handle penulis asli
+    if (
+      !rtObj &&
+      rtPrefixMatch &&
+      authorHandle.toLowerCase() === expectedHandleLower
+    ) {
+      authorHandle = rtPrefixMatch[1];
+      authorName = `@${rtPrefixMatch[1]}`;
     }
 
     const urlHandle = rawUrl ? extractHandleFromUrl(rawUrl) : null;
-    if (urlHandle && urlHandle.toLowerCase() !== expectedHandleLower) {
-      continue;
-    }
-
-    // Tolak retweet dari akun bahasa lain (mis. RT @honkaistarrail)
-    const rtMatch = text.match(/^RT\s+@([A-Za-z0-9_]+)/i);
-    if (rtMatch && rtMatch[1].toLowerCase() !== expectedHandleLower) {
-      continue;
-    }
+    const isDifferentAuthor =
+      authorHandle.toLowerCase() !== expectedHandleLower ||
+      (urlHandle !== null && urlHandle.toLowerCase() !== expectedHandleLower);
+    const isRetweet = hasRtFlag || isDifferentAuthor;
 
     const publishedAt = normalizeTimestamp(
       r.created_at ??
@@ -378,38 +433,59 @@ export function normalizeLitescrapeXPosts(
         r.postedAt ??
         r.timestamp ??
         r.time ??
-        r.date
+        r.date ??
+        rtObj?.created_at ??
+        rtObj?.createdAt
     );
 
     const metrics =
-      r.metrics && typeof r.metrics === 'object'
-        ? (r.metrics as Record<string, unknown>)
-        : r.public_metrics && typeof r.public_metrics === 'object'
-          ? (r.public_metrics as Record<string, unknown>)
-          : null;
+      src.metrics && typeof src.metrics === 'object'
+        ? (src.metrics as Record<string, unknown>)
+        : src.public_metrics && typeof src.public_metrics === 'object'
+          ? (src.public_metrics as Record<string, unknown>)
+          : r.metrics && typeof r.metrics === 'object'
+            ? (r.metrics as Record<string, unknown>)
+            : r.public_metrics && typeof r.public_metrics === 'object'
+              ? (r.public_metrics as Record<string, unknown>)
+              : null;
 
     const likes = toNumberOrNull(
-      r.like_count ??
+      src.like_count ??
+        src.likes ??
+        src.favorite_count ??
+        r.like_count ??
         r.likes ??
-        r.favorite_count ??
         metrics?.like_count ??
         metrics?.likes
     );
     const retweets = toNumberOrNull(
-      r.repost_count ??
+      src.repost_count ??
+        src.reposts ??
+        src.retweet_count ??
+        src.retweets ??
+        r.repost_count ??
         r.reposts ??
-        r.retweet_count ??
-        r.retweets ??
         metrics?.repost_count ??
         metrics?.reposts ??
         metrics?.retweet_count ??
         metrics?.retweets
     );
     const replies = toNumberOrNull(
-      r.reply_count ?? r.replies ?? metrics?.reply_count ?? metrics?.replies
+      src.reply_count ??
+        src.replies ??
+        r.reply_count ??
+        r.replies ??
+        metrics?.reply_count ??
+        metrics?.replies
     );
     const views = toNumberOrNull(
-      r.view_count ?? r.views ?? metrics?.view_count ?? metrics?.views ?? metrics?.impression_count
+      src.view_count ??
+        src.views ??
+        r.view_count ??
+        r.views ??
+        metrics?.view_count ??
+        metrics?.views ??
+        metrics?.impression_count
     );
 
     const tweetUrl =
@@ -430,6 +506,7 @@ export function normalizeLitescrapeXPosts(
       retweets,
       replies,
       views,
+      ...(isRetweet ? { isRetweet: true, retweetedByHandle: cfg.handle } : {}),
     });
   }
 

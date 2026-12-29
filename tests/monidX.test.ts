@@ -65,7 +65,7 @@ test('normalizeLitescrapeXPosts parses Litescrape posts payload with media and s
   assert.equal(posts[1].views, 450000);
 });
 
-test('normalizeLitescrapeXPosts rejects non-JP HSR handles and foreign retweets', () => {
+test('normalizeLitescrapeXPosts includes retweets from official JP timeline with repost metadata', () => {
   const sample = {
     posts: [
       {
@@ -81,26 +81,47 @@ test('normalizeLitescrapeXPosts rejects non-JP HSR handles and foreign retweets'
       },
       {
         id: '2000000002',
-        text: 'Honkai: Star Rail English announcement',
-        author: { username: 'honkaistarrail', name: 'Honkai: Star Rail' },
+        text: 'RT @HoYoLAB_JP: コラボキャンペーン開催中！',
+        author: { username: 'houkaistarrail', name: '崩壊：スターレイル' },
         created_at: 'Mon Dec 28 06:00:00 +0000 2026',
-        url: 'https://x.com/honkaistarrail/status/2000000002',
+        url: 'https://x.com/houkaistarrail/status/2000000002',
       },
       {
         id: '2000000003',
-        text: 'RT @honkaistarrail: Global collab event!',
-        author: { username: 'houkaistarrail', name: '崩壊：スターレイル' },
+        text: 'RT @famitsu: スターレイル特集記事',
+        is_repost: true,
         created_at: 'Mon Dec 28 07:00:00 +0000 2026',
-        url: 'https://x.com/houkaistarrail/status/2000000003',
+        retweeted_tweet: {
+          id: '2000000099',
+          text: '【ファミ通】崩壊：スターレイル最新特集！',
+          author: { username: 'famitsu', name: 'ファミ通.com' },
+          url: 'https://x.com/famitsu/status/2000000099',
+          like_count: 3200,
+          media: [{ type: 'photo', url: 'https://pbs.twimg.com/media/famitsu_rt.jpg' }],
+        },
       },
     ],
   };
 
   const posts = normalizeLitescrapeXPosts(sample, 'hsr');
-  assert.equal(posts.length, 1);
-  assert.equal(posts[0].id, '2000000001');
-  assert.equal(posts[0].authorHandle, 'houkaistarrail');
-  assert.equal(posts[0].imageUrl, 'https://pbs.twimg.com/media/hsr_jp.jpg');
+  assert.equal(posts.length, 3);
+  assert.equal(posts[0].id, '2000000003');
+  assert.equal(posts[0].isRetweet, true);
+  assert.equal(posts[0].retweetedByHandle, 'houkaistarrail');
+  assert.equal(posts[0].authorHandle, 'famitsu');
+  assert.equal(posts[0].authorName, 'ファミ通.com');
+  assert.equal(posts[0].imageUrl, 'https://pbs.twimg.com/media/famitsu_rt.jpg');
+  assert.equal(isOfficialXPostForGame(posts[0]), true);
+
+  assert.equal(posts[1].id, '2000000002');
+  assert.equal(posts[1].isRetweet, true);
+  assert.equal(posts[1].retweetedByHandle, 'houkaistarrail');
+  assert.equal(posts[1].authorHandle, 'HoYoLAB_JP');
+  assert.equal(posts[1].text, 'コラボキャンペーン開催中！');
+  assert.equal(isOfficialXPostForGame(posts[1]), true);
+
+  assert.equal(posts[2].id, '2000000001');
+  assert.equal(posts[2].isRetweet, undefined);
   assert.equal(
     isOfficialXPostForGame({
       gameId: 'hsr',
