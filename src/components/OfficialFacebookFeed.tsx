@@ -307,7 +307,7 @@ export function OfficialFacebookFeed({
           Belum ada postingan Facebook resmi yang cocok dengan filter saat ini.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3.5 md:grid-cols-2">
           {filteredItems.map((post) => {
             const game = GAMES[post.gameId];
             const publishedLabel = formatPublishedLabel(post.publishedAt);
@@ -324,7 +324,7 @@ export function OfficialFacebookFeed({
             return (
               <article
                 key={`${post.gameId}:${post.id}`}
-                className="flex flex-col justify-between overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950/75 transition hover:border-blue-500/35"
+                className="flex flex-col overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950/75 transition hover:border-blue-500/35"
               >
                 <div className="space-y-3 p-3.5">
                   <div className="flex items-start justify-between gap-2">
@@ -380,7 +380,7 @@ export function OfficialFacebookFeed({
                         alt={`Postingan ${post.pageName}`}
                         loading="lazy"
                         referrerPolicy="no-referrer"
-                        className="max-h-60 w-full object-cover transition hover:scale-[1.01]"
+                        className="h-auto w-full object-contain transition hover:scale-[1.01]"
                       />
                     </a>
                   )}
