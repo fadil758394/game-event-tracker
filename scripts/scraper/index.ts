@@ -1,3 +1,4 @@
+import { autoRedeemUnclaimedHoYoCodes } from './autoRedeem';
 import {
   getAdminFirestore,
   recordScraperStatus,
@@ -158,6 +159,15 @@ async function main() {
   } catch (err) {
     console.warn(
       `⚠️  [Redeem Scraper] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  // Jalankan auto-redeem HoYoLAB untuk kode Genshin & HSR yang belum diklaim di Firestore
+  try {
+    await autoRedeemUnclaimedHoYoCodes(db, { dryRun: DRY_RUN });
+  } catch (err) {
+    console.warn(
+      `⚠️  [Auto-Redeem] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 
