@@ -59,3 +59,11 @@ next-env.d.ts
 /android-twa/app-release-signed.apk
 /android-twa/app-release-unsigned-aligned.apk
 
+# react native / expo mobile app
+/mobile/node_modules/
+/mobile/.expo/
+/mobile/dist/
+/mobile/android/
+/mobile/ios/
+
+
