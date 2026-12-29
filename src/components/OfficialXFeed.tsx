@@ -383,7 +383,7 @@ export function OfficialXFeed({
                         alt={`Post X @${post.authorHandle}`}
                         loading="lazy"
                         referrerPolicy="no-referrer"
-                        className="max-h-60 w-full object-cover transition hover:scale-[1.01]"
+                        className="h-auto w-full object-contain transition hover:scale-[1.01]"
                       />
                     </a>
                   )}
