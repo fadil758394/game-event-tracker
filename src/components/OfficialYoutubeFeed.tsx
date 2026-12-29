@@ -143,7 +143,7 @@ export function OfficialYoutubeFeed({
     setFetchError(null);
     try {
       const data = await loadFeedFromApi(true);
-      setFromFirestore(false);
+      setFromFirestore(Boolean(data.savedToFirestore));
       setConfigured(Boolean(data.configured));
       setItems(Array.isArray(data.items) ? data.items : []);
       setFetchedAt(data.fetchedAt ?? null);

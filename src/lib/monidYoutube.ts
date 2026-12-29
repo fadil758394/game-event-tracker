@@ -16,6 +16,7 @@ export interface YoutubeVideoItem {
 export interface YoutubeFeedResponse {
   configured: boolean;
   cached: boolean;
+  savedToFirestore?: boolean;
   fetchedAt: number;
   items: YoutubeVideoItem[];
   sourceErrors: Partial<Record<GameId, string>>;
