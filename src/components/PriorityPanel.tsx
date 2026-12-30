@@ -5,9 +5,11 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   StickyNote,
 } from 'lucide-react';
+import { downloadAllEventsIcs } from '@/lib/calendar';
 import { CATEGORY_LABELS, GAMES } from '@/lib/games';
 import { PRIORITY_WINDOW_MS, formatWibDateTime, getCountdown } from '@/lib/time';
 import { GameEvent } from '@/types/event';
@@ -56,15 +58,28 @@ export function PriorityPanel({
           </div>
         </div>
 
-        <span
-          className={`rounded-full px-2.5 py-1 font-mono text-xs font-semibold ${
-            urgentEvents.length > 0
-              ? 'bg-rose-500/15 text-rose-300'
-              : 'bg-emerald-500/15 text-emerald-300'
-          }`}
-        >
-          {urgentEvents.length} event mepet
-        </span>
+        <div className="flex items-center gap-2">
+          {urgentEvents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => downloadAllEventsIcs(urgentEvents)}
+              title="Export semua event mepet ke file kalender (.ics)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white"
+            >
+              <Download className="h-3 w-3" />
+              Export .ics
+            </button>
+          )}
+          <span
+            className={`rounded-full px-2.5 py-1 font-mono text-xs font-semibold ${
+              urgentEvents.length > 0
+                ? 'bg-rose-500/15 text-rose-300'
+                : 'bg-emerald-500/15 text-emerald-300'
+            }`}
+          >
+            {urgentEvents.length} event mepet
+          </span>
+        </div>
       </div>
 
       {urgentEvents.length === 0 ? (

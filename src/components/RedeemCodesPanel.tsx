@@ -440,6 +440,44 @@ export function RedeemCodesPanel({
         </div>
       )}
 
+      {autoActionError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-start justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+        >
+          <span>{autoActionError}</span>
+          <button
+            type="button"
+            onClick={() => setAutoActionError(null)}
+            aria-label="Tutup pesan error"
+            className="shrink-0 text-rose-300 transition hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {checkInResults && checkInResults.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {checkInResults.map((res) => (
+              <span key={res.gameId} className="inline-flex items-center gap-1.5">
+                <span className="font-semibold">{res.gameLabel}:</span>
+                <span className="text-emerald-200/90">{res.message}</span>
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setCheckInResults(null)}
+            aria-label="Tutup hasil check-in"
+            className="shrink-0 text-emerald-300 transition hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {formOpen && (
         <form
           onSubmit={handleSubmit}

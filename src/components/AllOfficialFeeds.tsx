@@ -83,6 +83,7 @@ const SOURCE_META: Record<
 
 const INITIAL_VISIBLE_COUNT = 24;
 const LOAD_MORE_STEP = 24;
+const ALL_SOURCES: UnifiedSource[] = ['news', 'x', 'instagram', 'youtube', 'facebook'];
 
 function parseTimestampMs(raw: string | number | null | undefined): number | null {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
@@ -116,8 +117,20 @@ export function AllOfficialFeeds({
   const [activeGameFilter, setActiveGameFilter] = useState<GameId | 'all'>(
     'all'
   );
+  const [activeSources, setActiveSources] = useState<UnifiedSource[]>(ALL_SOURCES);
   const [visibleCount, setVisibleCount] = useState<number>(INITIAL_VISIBLE_COUNT);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  const toggleSource = useCallback((source: UnifiedSource) => {
+    setActiveSources((prev) => {
+      if (prev.includes(source)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((s) => s !== source);
+      }
+      return [...prev, source];
+    });
+    setVisibleCount(INITIAL_VISIBLE_COUNT);
+  }, []);
 
   const fetchNews = useCallback(async (noStore: boolean) => {
     const res = await fetch('/api/news', {
@@ -326,6 +339,7 @@ export function AllOfficialFeeds({
   const filteredItems = useMemo(() => {
     return unifiedItems.filter((item) => {
       if (!selectedGames.includes(item.gameId)) return false;
+      if (!activeSources.includes(item.source)) return false;
       if (activeGameFilter !== 'all' && item.gameId !== activeGameFilter) {
         return false;
       }
@@ -337,7 +351,7 @@ export function AllOfficialFeeds({
       }
       return true;
     });
-  }, [unifiedItems, selectedGames, activeGameFilter, normalizedSearch]);
+  }, [unifiedItems, selectedGames, activeSources, activeGameFilter, normalizedSearch]);
 
   const displayedItems = useMemo(
     () => filteredItems.slice(0, visibleCount),
@@ -348,60 +362,101 @@ export function AllOfficialFeeds({
 
   return (
     <div className="space-y-3">
-      {/* Bar filter game & tombol muat ulang */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-slate-950/60 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Bar filter game, sumber & tombol muat ulang */}
+      <div className="space-y-2 rounded-xl border border-slate-800/70 bg-slate-950/60 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveGameFilter('all');
+                setVisibleCount(INITIAL_VISIBLE_COUNT);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                activeGameFilter === 'all'
+                  ? 'border-sky-500/50 bg-sky-500/15 text-sky-200'
+                  : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+              }`}
+            >
+              <LayoutGrid className="h-3 w-3" />
+              Semua Game ({filteredItems.length})
+            </button>
+
+            {visibleGameIds.map((id) => {
+              const cfg = GAMES[id];
+              const active = activeGameFilter === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setActiveGameFilter(id);
+                    setVisibleCount(INITIAL_VISIBLE_COUNT);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'border-slate-600 bg-slate-800 text-slate-100'
+                      : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${cfg.dotClass}`} />
+                  {cfg.shortName}
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
-            onClick={() => {
-              setActiveGameFilter('all');
-              setVisibleCount(INITIAL_VISIBLE_COUNT);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-              activeGameFilter === 'all'
-                ? 'border-sky-500/50 bg-sky-500/15 text-sky-200'
-                : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-            }`}
+            onClick={handleRefreshNews}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-50"
           >
-            <LayoutGrid className="h-3 w-3" />
-            Semua Game ({filteredItems.length})
+            <RefreshCw
+              className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`}
+            />
+            Muat Ulang
           </button>
+        </div>
 
-          {visibleGameIds.map((id) => {
-            const cfg = GAMES[id];
-            const active = activeGameFilter === id;
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-800/60 pt-2">
+          <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-slate-500">
+            Sumber:
+          </span>
+          {ALL_SOURCES.map((src) => {
+            const meta = SOURCE_META[src];
+            const Icon = meta.icon;
+            const active = activeSources.includes(src);
             return (
               <button
-                key={id}
+                key={src}
                 type="button"
-                onClick={() => {
-                  setActiveGameFilter(id);
-                  setVisibleCount(INITIAL_VISIBLE_COUNT);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                onClick={() => toggleSource(src)}
+                aria-pressed={active}
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
                   active
-                    ? 'border-slate-600 bg-slate-800 text-slate-100'
-                    : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                    ? meta.badgeClass
+                    : 'border-slate-800 bg-slate-900/40 text-slate-500 opacity-60 hover:opacity-100'
                 }`}
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${cfg.dotClass}`} />
-                {cfg.shortName}
+                <Icon className="h-2.5 w-2.5" />
+                {meta.label}
               </button>
             );
           })}
+          {activeSources.length < ALL_SOURCES.length && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSources(ALL_SOURCES);
+                setVisibleCount(INITIAL_VISIBLE_COUNT);
+              }}
+              className="ml-1 text-[10px] font-semibold text-sky-400 transition hover:text-sky-300"
+            >
+              Reset
+            </button>
+          )}
         </div>
-
-        <button
-          type="button"
-          onClick={handleRefreshNews}
-          disabled={refreshing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-50"
-        >
-          <RefreshCw
-            className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`}
-          />
-          Muat Ulang
-        </button>
       </div>
 
       {newsLoading && displayedItems.length === 0 ? (
