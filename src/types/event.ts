@@ -385,17 +385,101 @@ export interface GameMetaGuide {
   updatedAt: number;
 }
 
+export type PrefarmMaterialCategory =
+  | 'boss'
+  | 'specialty'
+  | 'talent'
+  | 'weekly'
+  | 'common'
+  | 'gem'
+  | 'exp'
+  | 'currency'
+  | 'other';
+
+export interface PrefarmMaterialMeta {
+  id: string;
+  name: string;
+  category: PrefarmMaterialCategory;
+  rarity?: number;
+  iconUrl?: string;
+  sourceLabel?: string;
+  domainDays?: number[];
+}
+
+export interface PrefarmCostEntry {
+  materialId: string;
+  count: number;
+}
+
+export interface PrefarmSkillTrack {
+  id: string;
+  label: string;
+  maxLevel: number;
+  /** Keyed by target level (e.g. "2".."10") -> costs to upgrade to that level */
+  levels: Record<string, PrefarmCostEntry[]>;
+}
+
+export interface PrefarmCharacterSummary {
+  id: string;
+  gameId: GameId;
+  name: string;
+  rarity: number;
+  element?: string;
+  role?: string;
+  iconUrl?: string;
+  domainDays: number[];
+  domainLabel?: string;
+  isBeta?: boolean;
+  releaseAt?: number | null;
+  hasCompleteMaterials: boolean;
+  sourceUrl?: string;
+  contentHash?: string;
+  updatedAt?: number;
+}
+
+export interface PrefarmCharacterDetail extends PrefarmCharacterSummary {
+  /** Keyed by promotion/ascension stage ("1".."6") */
+  ascensionCosts: Record<string, PrefarmCostEntry[]>;
+  /** Skill / talent / trace tracks (Genshin: Normal/Skill/Burst; HSR: Basic/Skill/Ult/Talent/Memosprite) */
+  skillTracks: PrefarmSkillTrack[];
+  /** Extra fixed costs (e.g., HSR bonus/stat trace nodes or flat totals for Endfield/Silver Palace) */
+  extraCosts: PrefarmCostEntry[];
+  /** Material metadata dictionary keyed by materialId */
+  materials: Record<string, PrefarmMaterialMeta>;
+  /** Precomputed full-max totals for quick display or games without granular stage tables */
+  defaultMaxTotals: PrefarmCostEntry[];
+}
+
+export interface PrefarmGameCatalog {
+  gameId: GameId;
+  sourceLabel: string;
+  status: 'success' | 'error';
+  lastRunAt: number;
+  lastSuccessAt: number | null;
+  totalCharacters: number;
+  updatedCount: number;
+  errorMessage: string | null;
+  characters: PrefarmCharacterSummary[];
+}
+
 export interface PrefarmItem {
   id: string;
   label: string;
   current: number;
   target: number;
+  iconUrl?: string;
+  rarity?: number;
+  category?: PrefarmMaterialCategory;
+  sourceLabel?: string;
 }
 
 export interface PrefarmPlan {
   id: string;
   gameId: GameId;
   characterName: string;
+  characterId?: string;
+  characterIconUrl?: string;
+  targetSummary?: string;
   /** Hari domain buka (1=Senin .. 6=Sabtu). Kosong = buka setiap hari. Minggu selalu buka semua. */
   domainDays: number[];
   items: PrefarmItem[];
@@ -407,6 +491,9 @@ export interface PrefarmPlan {
 export interface PrefarmPlanFormValues {
   gameId: GameId;
   characterName: string;
+  characterId?: string;
+  characterIconUrl?: string;
+  targetSummary?: string;
   domainDays: number[];
   items: PrefarmItem[];
   notes?: string;

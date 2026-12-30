@@ -15,6 +15,8 @@ import {
   GameEvent,
   GameId,
   GameMetaGuide,
+  PrefarmCharacterDetail,
+  PrefarmGameCatalog,
   PrefarmItem,
   PrefarmPlan,
   PrefarmPlanFormValues,
@@ -47,10 +49,23 @@ interface PlannerSectionProps {
   onDeleteGachaPlan: (id: string) => Promise<void>;
   prefarmPlans: PrefarmPlan[];
   prefarmError: string | null;
+  prefarmCatalogs: Partial<Record<GameId, PrefarmGameCatalog>>;
+  prefarmCatalogLoading?: boolean;
+  onGetPrefarmCharacterDetail: (
+    gameId: GameId,
+    charId: string
+  ) => Promise<PrefarmCharacterDetail | null>;
   onAddPrefarmPlan: (values: PrefarmPlanFormValues) => Promise<void>;
   onUpdatePrefarmItems: (
     plan: PrefarmPlan,
     items: PrefarmItem[]
+  ) => Promise<void>;
+  onRefreshPrefarmPlanMaterials: (
+    plan: PrefarmPlan,
+    nextItems: PrefarmItem[],
+    nextDomainDays: number[],
+    targetSummary?: string,
+    characterIconUrl?: string
   ) => Promise<void>;
   onDeletePrefarmPlan: (id: string) => Promise<void>;
   pullHistory: PullHistoryEntry[];
@@ -86,8 +101,12 @@ export function PlannerSection({
   onDeleteGachaPlan,
   prefarmPlans,
   prefarmError,
+  prefarmCatalogs,
+  prefarmCatalogLoading,
+  onGetPrefarmCharacterDetail,
   onAddPrefarmPlan,
   onUpdatePrefarmItems,
+  onRefreshPrefarmPlanMaterials,
   onDeletePrefarmPlan,
   pullHistory,
   pullHistoryError,
@@ -144,8 +163,12 @@ export function PlannerSection({
           selectedGames={selectedGames}
           now={now}
           error={prefarmError}
+          catalogs={prefarmCatalogs}
+          catalogLoading={prefarmCatalogLoading}
+          onGetCharacterDetail={onGetPrefarmCharacterDetail}
           onAddPlan={onAddPrefarmPlan}
           onUpdateItems={onUpdatePrefarmItems}
+          onRefreshPlanMaterials={onRefreshPrefarmPlanMaterials}
           onDeletePlan={onDeletePrefarmPlan}
         />
       )}

@@ -142,17 +142,32 @@ rules_version = '2';
 // Document ID: auto-generated Firestore ID (1..128 chars)
 // Access:
 //   - read: owner only
-//   - create: owner only; `planId` 1..128 chars, strict 7-field schema
-//   - update: owner only; scoped patch allowing only `items` and `updatedAt`
+//   - create: owner only; `planId` 1..128 chars, strict 7-required + 3-optional field schema
+//   - update: owner only; full schema validation + scoped patch allowing only
+//     `items`, `domainDays`, `targetSummary`, `characterIconUrl`, and `updatedAt`,
+//     preserving immutable `createdAt` and `gameId`
 //   - delete: owner only
-// Fields (7 required; no extraneous fields allowed):
-//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace')
+// Fields (7 required, 3 optional; no extraneous fields allowed):
+//   - gameId: string (required, enum: 'genshin' | 'hsr' | 'endfield' | 'silver_palace', immutable on update)
 //   - characterName: string (required, 1..100 chars)
+//   - characterId: string (optional, 0..128 chars)
+//   - characterIconUrl: string (optional, 0..1000 chars, empty or http(s):// URL)
+//   - targetSummary: string (optional, 0..120 chars)
 //   - domainDays: list (required, <= 6 items)
-//   - items: list (required, <= 15 items)
+//   - items: list (required, <= 40 items)
 //   - notes: string (required, 0..500 chars)
 //   - createdAt: timestamp (required, UTC, immutable on update)
 //   - updatedAt: timestamp (required, UTC)
+//
+// Collection: prefarm_catalog
+// Document ID: gameId ('genshin' | 'hsr' | 'endfield' | 'silver_palace')
+// Subcollection: prefarm_catalog/{gameId}/characters/{charId}
+// Access:
+//   - read: public (`allow read: if true`) — intentionally public game wiki
+//     character & material metadata (zero PII); supports full collection
+//     listeners and per-character detail fetches without auth race conditions
+//   - write: denied (`allow write: if false`); written exclusively by Firebase
+//     Admin SDK in GitHub Actions
 //
 // Collection: pull_history
 // Document ID: auto-generated Firestore ID (1..128 chars)
@@ -617,16 +632,42 @@ service cloud.firestore {
         'updatedAt'
       ];
 
-      return hasOnlyAllowedFields(requiredFields) &&
+      let allowedFields = [
+        'gameId',
+        'characterName',
+        'characterId',
+        'characterIconUrl',
+        'targetSummary',
+        'domainDays',
+        'items',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
         hasRequiredFields(requiredFields) &&
         isValidGameId(data.gameId) &&
         data.characterName is string &&
         data.characterName.size() > 0 &&
         data.characterName.size() <= 100 &&
+        (!('characterId' in data) || (
+          data.characterId is string &&
+          data.characterId.size() <= 128
+        )) &&
+        (!('characterIconUrl' in data) || (
+          data.characterIconUrl is string &&
+          data.characterIconUrl.size() <= 1000 &&
+          (data.characterIconUrl == '' || isValidUrl(data.characterIconUrl))
+        )) &&
+        (!('targetSummary' in data) || (
+          data.targetSummary is string &&
+          data.targetSummary.size() <= 120
+        )) &&
         data.domainDays is list &&
         data.domainDays.size() <= 6 &&
         data.items is list &&
-        data.items.size() <= 15 &&
+        data.items.size() <= 40 &&
         data.notes is string &&
         data.notes.size() <= 500 &&
         data.createdAt is timestamp &&
@@ -635,10 +676,35 @@ service cloud.firestore {
 
     function isValidPrefarmPlanPatch() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      return affected.hasOnly(['items', 'updatedAt']) &&
-        'items' in request.resource.data &&
-        request.resource.data.items is list &&
-        request.resource.data.items.size() <= 15 &&
+      return affected.hasOnly([
+          'items',
+          'domainDays',
+          'targetSummary',
+          'characterIconUrl',
+          'updatedAt'
+        ]) &&
+        (!affected.hasAny(['items']) || (
+          'items' in request.resource.data &&
+          request.resource.data.items is list &&
+          request.resource.data.items.size() <= 40
+        )) &&
+        (!affected.hasAny(['domainDays']) || (
+          'domainDays' in request.resource.data &&
+          request.resource.data.domainDays is list &&
+          request.resource.data.domainDays.size() <= 6
+        )) &&
+        (!affected.hasAny(['targetSummary']) || (
+          'targetSummary' in request.resource.data &&
+          request.resource.data.targetSummary is string &&
+          request.resource.data.targetSummary.size() <= 120
+        )) &&
+        (!affected.hasAny(['characterIconUrl']) || (
+          'characterIconUrl' in request.resource.data &&
+          request.resource.data.characterIconUrl is string &&
+          request.resource.data.characterIconUrl.size() <= 1000 &&
+          (request.resource.data.characterIconUrl == '' ||
+            isValidUrl(request.resource.data.characterIconUrl))
+        )) &&
         'updatedAt' in request.resource.data &&
         request.resource.data.updatedAt is timestamp;
     }
@@ -896,7 +962,8 @@ service cloud.firestore {
 
     // Pre-farm plans collection: single-owner CRUD.
     // Supports: onSnapshot(orderBy('createdAt', 'desc')), addPlan,
-    // updateItems (scoped patch), and deletePlan.
+    // scoped patch updates (items, domainDays, targetSummary, characterIconUrl,
+    // updatedAt), and deletePlan.
     match /prefarm_plans/{planId} {
       allow read: if isOwner();
 
@@ -907,9 +974,25 @@ service cloud.firestore {
 
       allow update: if isOwner() &&
         isValidPrefarmPlan(request.resource.data) &&
-        isValidPrefarmPlanPatch();
+        isValidPrefarmPlanPatch() &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.gameId == resource.data.gameId;
 
       allow delete: if isOwner();
+    }
+
+    // Background-synced pre-farm character & material catalog (via GitHub Actions):
+    // public read-only (public game wiki metadata, zero PII) supporting full
+    // collection listeners and per-character detail fetches; written exclusively
+    // by Firebase Admin SDK.
+    match /prefarm_catalog/{gameId} {
+      allow read: if true;
+      allow write: if false;
+
+      match /characters/{charId} {
+        allow read: if true;
+        allow write: if false;
+      }
     }
 
     // Pull history collection: single-owner CRUD.

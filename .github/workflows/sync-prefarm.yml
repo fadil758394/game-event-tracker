@@ -1,0 +1,63 @@
+name: Sync Pre-Farm Character Materials
+
+on:
+  schedule:
+    # Berjalan otomatis 1x sehari pukul 04:30 UTC (11:30 WIB)
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+    inputs:
+      game:
+        description: 'Target game spesifik (kosongkan untuk semua 4 game)'
+        required: false
+        type: choice
+        options:
+          - ''
+          - genshin
+          - hsr
+          - endfield
+          - silver_palace
+      force:
+        description: 'Paksa refresh semua detail karakter (abaikan mode incremental)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-prefarm-catalog
+  cancel-in-progress: false
+
+jobs:
+  sync-prefarm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Incremental Pre-Farm Material Scraper
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          INPUT_GAME: ${{ inputs.game }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          ARGS=""
+          if [ -n "$INPUT_GAME" ]; then
+            ARGS="$ARGS --game=$INPUT_GAME"
+          fi
+          if [ "$INPUT_FORCE" = "true" ]; then
+            ARGS="$ARGS --force"
+          fi
+          npm run sync:prefarm -- $ARGS

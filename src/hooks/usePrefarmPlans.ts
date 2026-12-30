@@ -13,13 +13,28 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { OperationType, db, logFirestoreError } from '@/lib/firebase';
+import { mergePrefarmProgress } from '@/lib/prefarm';
 import {
   PrefarmItem,
+  PrefarmMaterialCategory,
   PrefarmPlan,
   PrefarmPlanFormValues,
 } from '@/types/event';
 
 const LOCAL_STORAGE_KEY = 'game-event-tracker-prefarm-v1';
+const MAX_PREFARM_ITEMS = 40;
+
+const VALID_CATEGORIES = new Set<PrefarmMaterialCategory>([
+  'boss',
+  'specialty',
+  'talent',
+  'weekly',
+  'common',
+  'gem',
+  'exp',
+  'currency',
+  'other',
+]);
 
 function toEpochMs(value: unknown, fallback = Date.now()): number {
   if (typeof value === 'number') return value;
@@ -35,6 +50,13 @@ function toEpochMs(value: unknown, fallback = Date.now()): number {
   return fallback;
 }
 
+function sanitizeOptionalUrl(raw: unknown, maxLen = 1000): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().slice(0, maxLen);
+  if (!trimmed) return undefined;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+}
+
 function sanitizeItems(raw: unknown): PrefarmItem[] {
   if (!Array.isArray(raw)) return [];
   const list: PrefarmItem[] = [];
@@ -45,22 +67,46 @@ function sanitizeItems(raw: unknown): PrefarmItem[] {
       typeof (item as PrefarmItem).id === 'string' &&
       typeof (item as PrefarmItem).label === 'string'
     ) {
+      const typed = item as PrefarmItem;
       const target = Math.max(
         1,
-        Math.min(99999, Math.floor(Number((item as PrefarmItem).target) || 1))
+        Math.min(99_999_999, Math.floor(Number(typed.target) || 1))
       );
       const current = Math.max(
         0,
-        Math.min(target, Math.floor(Number((item as PrefarmItem).current) || 0))
+        Math.min(target, Math.floor(Number(typed.current) || 0))
       );
-      list.push({
-        id: (item as PrefarmItem).id.slice(0, 64),
-        label: (item as PrefarmItem).label.trim().slice(0, 100),
+      const iconUrl = sanitizeOptionalUrl(typed.iconUrl, 1000);
+      const rarity =
+        typeof typed.rarity === 'number' &&
+        Number.isFinite(typed.rarity) &&
+        typed.rarity >= 1 &&
+        typed.rarity <= 6
+          ? Math.floor(typed.rarity)
+          : undefined;
+      const category =
+        typeof typed.category === 'string' &&
+        VALID_CATEGORIES.has(typed.category as PrefarmMaterialCategory)
+          ? (typed.category as PrefarmMaterialCategory)
+          : undefined;
+      const sourceLabel =
+        typeof typed.sourceLabel === 'string' && typed.sourceLabel.trim()
+          ? typed.sourceLabel.trim().slice(0, 120)
+          : undefined;
+
+      const cleanItem: PrefarmItem = {
+        id: typed.id.slice(0, 64),
+        label: typed.label.trim().slice(0, 100),
         current,
         target,
-      });
+        ...(iconUrl ? { iconUrl } : {}),
+        ...(rarity ? { rarity } : {}),
+        ...(category ? { category } : {}),
+        ...(sourceLabel ? { sourceLabel } : {}),
+      };
+      list.push(cleanItem);
     }
-    if (list.length >= 15) break;
+    if (list.length >= MAX_PREFARM_ITEMS) break;
   }
   return list.filter((i) => i.label.length > 0);
 }
@@ -81,6 +127,13 @@ export interface UsePrefarmPlansResult {
   error: string | null;
   addPlan: (values: PrefarmPlanFormValues) => Promise<void>;
   updateItems: (plan: PrefarmPlan, items: PrefarmItem[]) => Promise<void>;
+  refreshPlanMaterials: (
+    plan: PrefarmPlan,
+    nextItems: PrefarmItem[],
+    nextDomainDays: number[],
+    targetSummary?: string,
+    characterIconUrl?: string
+  ) => Promise<void>;
   deletePlan: (id: string) => Promise<void>;
   replaceAllLocal: (items: PrefarmPlan[]) => void;
 }
@@ -106,6 +159,15 @@ export function usePrefarmPlans(canSyncCloud: boolean): UsePrefarmPlansResult {
               id: docSnap.id,
               gameId: data.gameId,
               characterName: String(data.characterName ?? 'Karakter'),
+              characterId:
+                typeof data.characterId === 'string' && data.characterId
+                  ? data.characterId
+                  : undefined,
+              characterIconUrl: sanitizeOptionalUrl(data.characterIconUrl),
+              targetSummary:
+                typeof data.targetSummary === 'string' && data.targetSummary
+                  ? data.targetSummary
+                  : undefined,
               domainDays: sanitizeDomainDays(data.domainDays),
               items: sanitizeItems(data.items),
               notes: typeof data.notes === 'string' ? data.notes : '',
@@ -168,10 +230,14 @@ export function usePrefarmPlans(canSyncCloud: boolean): UsePrefarmPlansResult {
       const domainDays = sanitizeDomainDays(values.domainDays);
       const items = sanitizeItems(values.items);
       const notes = (values.notes?.trim() ?? '').slice(0, 500);
+      const characterId = values.characterId?.trim().slice(0, 128) || undefined;
+      const characterIconUrl = sanitizeOptionalUrl(values.characterIconUrl);
+      const targetSummary =
+        values.targetSummary?.trim().slice(0, 120) || undefined;
 
       if (mode === 'firestore' && db) {
         try {
-          await addDoc(collection(db, 'prefarm_plans'), {
+          const payload: Record<string, unknown> = {
             gameId: values.gameId,
             characterName,
             domainDays,
@@ -179,7 +245,12 @@ export function usePrefarmPlans(canSyncCloud: boolean): UsePrefarmPlansResult {
             notes,
             createdAt: Timestamp.fromMillis(now),
             updatedAt: Timestamp.fromMillis(now),
-          });
+          };
+          if (characterId) payload.characterId = characterId;
+          if (characterIconUrl) payload.characterIconUrl = characterIconUrl;
+          if (targetSummary) payload.targetSummary = targetSummary;
+
+          await addDoc(collection(db, 'prefarm_plans'), payload);
         } catch (err) {
           logFirestoreError(err, OperationType.CREATE, 'prefarm_plans');
           throw err;
@@ -191,6 +262,9 @@ export function usePrefarmPlans(canSyncCloud: boolean): UsePrefarmPlansResult {
         id: `prefarm_${now}_${Math.random().toString(36).slice(2, 6)}`,
         gameId: values.gameId,
         characterName,
+        ...(characterId ? { characterId } : {}),
+        ...(characterIconUrl ? { characterIconUrl } : {}),
+        ...(targetSummary ? { targetSummary } : {}),
         domainDays,
         items,
         notes,
@@ -233,6 +307,60 @@ export function usePrefarmPlans(canSyncCloud: boolean): UsePrefarmPlansResult {
     [mode, persistLocal, plans]
   );
 
+  const refreshPlanMaterials = useCallback(
+    async (
+      plan: PrefarmPlan,
+      nextItems: PrefarmItem[],
+      nextDomainDays: number[],
+      targetSummary?: string,
+      characterIconUrl?: string
+    ) => {
+      const merged = sanitizeItems(mergePrefarmProgress(plan.items, nextItems));
+      const cleanDays = sanitizeDomainDays(nextDomainDays);
+      const cleanSummary = targetSummary?.trim().slice(0, 120);
+      const cleanIcon = sanitizeOptionalUrl(characterIconUrl);
+      const now = Date.now();
+
+      if (mode === 'firestore' && db) {
+        try {
+          const patch: Record<string, unknown> = {
+            items: merged,
+            domainDays: cleanDays,
+            updatedAt: Timestamp.fromMillis(now),
+          };
+          if (cleanSummary) patch.targetSummary = cleanSummary;
+          if (cleanIcon) patch.characterIconUrl = cleanIcon;
+
+          await updateDoc(doc(db, 'prefarm_plans', plan.id), patch);
+        } catch (err) {
+          logFirestoreError(
+            err,
+            OperationType.UPDATE,
+            `prefarm_plans/${plan.id}`
+          );
+          setError('Gagal menyegarkan data material karakter.');
+        }
+        return;
+      }
+
+      persistLocal(
+        plans.map((p) =>
+          p.id === plan.id
+            ? {
+                ...p,
+                items: merged,
+                domainDays: cleanDays,
+                ...(cleanSummary ? { targetSummary: cleanSummary } : {}),
+                ...(cleanIcon ? { characterIconUrl: cleanIcon } : {}),
+                updatedAt: now,
+              }
+            : p
+        )
+      );
+    },
+    [mode, persistLocal, plans]
+  );
+
   const deletePlan = useCallback(
     async (id: string) => {
       if (mode === 'firestore' && db) {
@@ -254,6 +382,7 @@ export function usePrefarmPlans(canSyncCloud: boolean): UsePrefarmPlansResult {
     error,
     addPlan,
     updateItems,
+    refreshPlanMaterials,
     deletePlan,
     replaceAllLocal: persistLocal,
   };

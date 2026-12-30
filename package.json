@@ -15,7 +15,9 @@
     "checkin": "tsx scripts/hoyo-checkin.ts",
     "checkin:dry": "tsx scripts/hoyo-checkin.ts --dry-run",
     "sync:youtube": "tsx scripts/sync-youtube.ts",
-    "sync:youtube:dry": "tsx scripts/sync-youtube.ts --dry-run"
+    "sync:youtube:dry": "tsx scripts/sync-youtube.ts --dry-run",
+    "sync:prefarm": "tsx scripts/scraper/prefarm/index.ts",
+    "sync:prefarm:dry": "tsx scripts/scraper/prefarm/index.ts --dry-run"
   },
   "dependencies": {
     "cheerio": "^1.2.0",

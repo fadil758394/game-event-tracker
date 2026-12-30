@@ -52,6 +52,7 @@ import { useGameProfiles } from '@/hooks/useGameProfiles';
 import { useMetaGuides } from '@/hooks/useMetaGuides';
 import { usePatchOverrides } from '@/hooks/usePatchOverrides';
 import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
+import { usePrefarmCatalog } from '@/hooks/usePrefarmCatalog';
 import { usePrefarmPlans } from '@/hooks/usePrefarmPlans';
 import { usePullHistory } from '@/hooks/usePullHistory';
 import { useRedeemCodes } from '@/hooks/useRedeemCodes';
@@ -288,9 +289,15 @@ export default function HomePage() {
     error: prefarmError,
     addPlan: addPrefarmPlan,
     updateItems: updatePrefarmItems,
+    refreshPlanMaterials: refreshPrefarmPlanMaterials,
     deletePlan: deletePrefarmPlan,
     replaceAllLocal: replaceLocalPrefarmPlans,
   } = usePrefarmPlans(canSyncCloud);
+  const {
+    catalogs: prefarmCatalogs,
+    loading: prefarmCatalogLoading,
+    getCharacterDetail: getPrefarmCharacterDetail,
+  } = usePrefarmCatalog();
   const {
     entries: pullHistory,
     error: pullHistoryError,
@@ -1151,8 +1158,12 @@ export default function HomePage() {
                 onDeleteGachaPlan={deleteGachaPlan}
                 prefarmPlans={prefarmPlans}
                 prefarmError={prefarmError}
+                prefarmCatalogs={prefarmCatalogs}
+                prefarmCatalogLoading={prefarmCatalogLoading}
+                onGetPrefarmCharacterDetail={getPrefarmCharacterDetail}
                 onAddPrefarmPlan={addPrefarmPlan}
                 onUpdatePrefarmItems={updatePrefarmItems}
+                onRefreshPrefarmPlanMaterials={refreshPrefarmPlanMaterials}
                 onDeletePrefarmPlan={deletePrefarmPlan}
                 pullHistory={pullHistory}
                 pullHistoryError={pullHistoryError}
