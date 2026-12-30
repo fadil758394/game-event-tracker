@@ -72,13 +72,18 @@ export function parseSilverPalacePotentialBreaks(wikitext: string): {
   const ascensionCosts: Record<string, PrefarmCostEntry[]> = {};
   const materials: Record<string, PrefarmMaterialMeta> = {};
 
+  // Mendukung 3 format Fandom Wiki:
+  // 1) '''Potential Break (0 → 1):''' Item × 1, ...
+  // 2) Potential Break (0 → 1)<br>[[Item]] x 1, ..., 6,000 [[Ounce]]s
+  // 3) Potential Break (0 → 1)\nItem x 1, ...
   const lineRegex =
-    /Potential Break\s*\(\s*(\d+)\s*(?:→|->|to)\s*(\d+)\s*\)\s*:?\s*'''?\s*([^\n|]+)/gi;
+    /Potential Break\s*\(\s*(\d+)\s*(?:→|->|to)\s*(\d+)\s*\)\s*(?::\s*'''?|'''?\s*:?|<br\s*\/?>|\r?\n)+\s*([^\n|]+)/gi;
 
   let match: RegExpExecArray | null;
   while ((match = lineRegex.exec(wikitext)) !== null) {
     const toStage = match[2];
     const rawList = match[3]
+      .replace(/<br\s*\/?>/gi, ', ')
       .replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, '$1')
       .replace(/'''?/g, '')
       .trim();
