@@ -133,7 +133,13 @@ export async function scrapeEndfieldPrefarm(
 
     const slugMap = new Map<
       string,
-      { slug: string; name?: string; rarity?: number; element?: string }
+      {
+        slug: string;
+        name?: string;
+        rarity?: number;
+        element?: string;
+        iconUrl?: string;
+      }
     >();
 
     $list('a[href^="/characters/"]').each((_, el) => {
@@ -147,10 +153,23 @@ export async function scrapeEndfieldPrefarm(
       const text = $list(el).text().replace(/\s+/g, ' ').trim();
       const rarityMatch = text.match(/([456])\s*★/);
       const elMatch = text.match(/\b(Nature|Heat|Cryo|Electric|Physical)\b/i);
+
+      let portraitUrl: string | undefined;
+      $list(el)
+        .find('img')
+        .each((__, img) => {
+          if (portraitUrl) return;
+          const src = ($list(img).attr('src') ?? '').trim();
+          if (/\/characters\/portraits\//i.test(src)) {
+            portraitUrl = src.startsWith('http') ? src : `${EF_BASE}${src}`;
+          }
+        });
+
       slugMap.set(slug, {
         slug,
         rarity: rarityMatch ? Number(rarityMatch[1]) : undefined,
         element: elMatch ? elMatch[1] : undefined,
+        iconUrl: portraitUrl,
       });
     });
 
@@ -166,7 +185,9 @@ export async function scrapeEndfieldPrefarm(
 
     for (const item of targets) {
       const existing = options.existingSummaries.get(item.slug);
+      const missingIcon = !existing?.iconUrl && Boolean(item.iconUrl);
       if (
+        missingIcon ||
         shouldFetchCharacterDetail(existing, {
           force: options.force,
           nowMs,
@@ -209,15 +230,17 @@ export async function scrapeEndfieldPrefarm(
             /\b(Nature|Heat|Cryo|Electric|Physical)\b/i
           );
 
-          // Icon portrait
-          let iconUrl: string | undefined;
-          $('img').each((_, img) => {
-            if (iconUrl) return;
-            const src = ($(img).attr('src') ?? '').trim();
-            if (/charremoteicon\/icon_chr_/i.test(src)) {
-              iconUrl = src.startsWith('http') ? src : `${EF_BASE}${src}`;
-            }
-          });
+          // Icon portrait: prioritaskan portrait dari halaman daftar /characters/
+          let iconUrl: string | undefined = item.iconUrl;
+          if (!iconUrl) {
+            $('img').each((_, img) => {
+              if (iconUrl) return;
+              const src = ($(img).attr('src') ?? '').trim();
+              if (/\/characters\/portraits\/|charsplash\/chr_/i.test(src)) {
+                iconUrl = src.startsWith('http') ? src : `${EF_BASE}${src}`;
+              }
+            });
+          }
 
           const materials: Record<string, PrefarmMaterialMeta> = {};
           const ascensionCosts: Record<string, PrefarmCostEntry[]> = {};
