@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Edit3,
   ExternalLink,
+  FileText,
   Globe,
   Plus,
   Save,
@@ -16,6 +17,7 @@ import {
   Sparkles,
   StickyNote,
   Trash2,
+  VolumeX,
 } from 'lucide-react';
 import { PatchNoteModal } from '@/components/PatchNoteModal';
 import { GAMES, GAME_ORDER } from '@/lib/games';
@@ -37,12 +39,29 @@ interface PatchNotesPanelProps {
   onDeletePatchNote: (noteId: string) => Promise<void>;
 }
 
+type EndfieldViewMode = 'reader' | 'summary' | 'embed';
+type ReaderFontSize = 'base' | 'lg' | 'xl';
+
+interface EndfieldArticleCacheEntry {
+  status: 'loading' | 'success' | 'error';
+  html?: string;
+  error?: string;
+}
+
 function isEmbeddableEndfieldUrl(note: PatchNote): boolean {
   return (
     note.gameId === 'endfield' &&
-    /^https:\/\/endfield\.gryphline\.com\//i.test(note.sourceUrl)
+    /^https:\/\/endfield\.gryphline\.com\/[a-z]{2}(?:-[a-z]{2})?\/news\/[0-9]{1,12}\/?$/i.test(
+      note.sourceUrl
+    )
   );
 }
+
+const READER_FONT_CLASS: Record<ReaderFontSize, string> = {
+  base: 'text-[15px] leading-7',
+  lg: 'text-[17px] leading-8',
+  xl: 'text-[19px] leading-9',
+};
 
 export function PatchNotesPanel({
   patchNotes,
@@ -59,9 +78,13 @@ export function PatchNotesPanel({
     'all'
   );
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
-  const [endfieldViewMode, setEndfieldViewMode] = useState<'embed' | 'summary'>(
-    'embed'
-  );
+  const [endfieldViewMode, setEndfieldViewMode] =
+    useState<EndfieldViewMode>('reader');
+  const [readerFontSize, setReaderFontSize] = useState<ReaderFontSize>('lg');
+  const [embedZoom, setEmbedZoom] = useState<number>(125);
+  const [articleCache, setArticleCache] = useState<
+    Record<string, EndfieldArticleCacheEntry>
+  >({});
   const [collapsedSections, setCollapsedSections] = useState<
     Record<string, boolean>
   >({});
@@ -113,6 +136,47 @@ export function PatchNotesPanel({
     }
     return filteredNotes[0];
   }, [filteredNotes, selectedNoteId]);
+
+  const activeEndfieldUrl =
+    activeNote && isEmbeddableEndfieldUrl(activeNote)
+      ? activeNote.sourceUrl
+      : null;
+
+  useEffect(() => {
+    if (!activeEndfieldUrl || endfieldViewMode !== 'reader') return;
+    if (articleCache[activeEndfieldUrl]) return;
+
+    let cancelled = false;
+    fetch(`/api/endfield-article?url=${encodeURIComponent(activeEndfieldUrl)}`)
+      .then(async (res) => {
+        const json = (await res.json()) as { html?: string; error?: string };
+        if (!res.ok || !json.html) {
+          throw new Error(json.error || `HTTP ${res.status}`);
+        }
+        if (cancelled) return;
+        setArticleCache((prev) => ({
+          ...prev,
+          [activeEndfieldUrl]: { status: 'success', html: json.html },
+        }));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setArticleCache((prev) => ({
+          ...prev,
+          [activeEndfieldUrl]: {
+            status: 'error',
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Gagal memuat artikel resmi.',
+          },
+        }));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEndfieldUrl, endfieldViewMode, articleCache]);
 
   const countByGame = useMemo(() => {
     const counts: Record<GameId, number> = {
@@ -269,7 +333,13 @@ export function PatchNotesPanel({
       ) : (
         <div className="mt-5 grid gap-5 lg:grid-cols-12">
           {/* Daftar Patch Notes */}
-          <div className="space-y-2.5 lg:col-span-4">
+          <div
+            className={
+              activeEndfieldUrl && endfieldViewMode === 'embed'
+                ? 'flex gap-2.5 overflow-x-auto pb-1 lg:col-span-12'
+                : 'space-y-2.5 lg:col-span-4'
+            }
+          >
             {filteredNotes.map((note) => {
               const game = GAMES[note.gameId];
               const isSelected = activeNote?.id === note.id;
@@ -278,7 +348,11 @@ export function PatchNotesPanel({
                   key={note.id}
                   type="button"
                   onClick={() => setSelectedNoteId(note.id)}
-                  className={`w-full rounded-xl border p-3.5 text-left transition ${
+                  className={`${
+                    activeEndfieldUrl && endfieldViewMode === 'embed'
+                      ? 'min-w-[260px] shrink-0'
+                      : 'w-full'
+                  } rounded-xl border p-3.5 text-left transition ${
                     isSelected
                       ? 'border-sky-500/50 bg-sky-500/10 shadow-md shadow-sky-950/30'
                       : 'border-slate-800/90 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-900'
@@ -322,7 +396,13 @@ export function PatchNotesPanel({
 
           {/* Reader View */}
           {activeNote && (
-            <article className="rounded-2xl border border-slate-800/90 bg-slate-950/70 p-4 sm:p-6 lg:col-span-8">
+            <article
+              className={`rounded-2xl border border-slate-800/90 bg-slate-950/70 p-4 sm:p-6 ${
+                activeEndfieldUrl && endfieldViewMode === 'embed'
+                  ? 'lg:col-span-12'
+                  : 'lg:col-span-8'
+              }`}
+            >
               {/* Top Meta */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -413,18 +493,18 @@ export function PatchNotesPanel({
                 </div>
 
                 {isEmbeddableEndfieldUrl(activeNote) && (
-                  <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px] font-semibold">
+                  <div className="inline-flex flex-wrap rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px] font-semibold">
                     <button
                       type="button"
-                      onClick={() => setEndfieldViewMode('embed')}
+                      onClick={() => setEndfieldViewMode('reader')}
                       className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                        endfieldViewMode === 'embed'
+                        endfieldViewMode === 'reader'
                           ? 'bg-amber-500/20 text-amber-200'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      <Globe className="h-3.5 w-3.5" />
-                      Web Resmi (Embed)
+                      <FileText className="h-3.5 w-3.5" />
+                      Baca Rapi
                     </button>
                     <button
                       type="button"
@@ -436,23 +516,150 @@ export function PatchNotesPanel({
                       }`}
                     >
                       <BookOpen className="h-3.5 w-3.5" />
-                      Mode Ringkas
+                      Ringkas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEndfieldViewMode('embed')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                        endfieldViewMode === 'embed'
+                          ? 'bg-emerald-500/20 text-emerald-200'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      Web Asli
                     </button>
                   </div>
                 )}
               </div>
 
               {isEmbeddableEndfieldUrl(activeNote) &&
-              endfieldViewMode === 'embed' ? (
-                <div className="mt-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
-                  <iframe
-                    key={activeNote.sourceUrl}
-                    src={activeNote.sourceUrl}
-                    title={activeNote.title}
-                    className="h-[75vh] min-h-[560px] w-full bg-white"
-                    loading="lazy"
-                    referrerPolicy="no-referrer-when-downgrade"
-                  />
+              endfieldViewMode === 'reader' ? (
+                <div className="mt-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/70 px-3.5 py-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-emerald-300">
+                      <VolumeX className="h-3.5 w-3.5" />
+                      Mode baca resmi · tanpa musik · lengkap dengan gambar/GIF
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <span className="mr-1 text-slate-400">Ukuran teks:</span>
+                      {(
+                        [
+                          { id: 'base', label: 'A' },
+                          { id: 'lg', label: 'A+' },
+                          { id: 'xl', label: 'A++' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setReaderFontSize(opt.id)}
+                          className={`rounded-md px-2 py-0.5 font-bold transition ${
+                            readerFontSize === opt.id
+                              ? 'bg-sky-500/25 text-sky-200'
+                              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const entry = articleCache[activeNote.sourceUrl];
+                    if (!entry) {
+                      return (
+                        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+                          <div className="h-4 w-2/3 animate-pulse rounded bg-slate-800" />
+                          <div className="h-4 w-full animate-pulse rounded bg-slate-800" />
+                          <div className="h-4 w-5/6 animate-pulse rounded bg-slate-800" />
+                          <div className="h-48 w-full animate-pulse rounded-xl bg-slate-800" />
+                        </div>
+                      );
+                    }
+                    if (entry.status === 'error') {
+                      return (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
+                          <p className="font-semibold">
+                            Gagal memuat artikel lengkap otomatis ({entry.error}).
+                          </p>
+                          <p className="mt-1 text-amber-200/80">
+                            Coba beralih ke tab &ldquo;Ringkas&rdquo; atau &ldquo;Web Asli&rdquo;.
+                          </p>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        className={`rounded-2xl border border-slate-800/80 bg-slate-900/40 p-5 text-slate-200 sm:p-7 ${READER_FONT_CLASS[readerFontSize]} [&_a]:font-semibold [&_a]:text-sky-400 [&_a]:underline [&_h1]:mb-3 [&_h1]:mt-7 [&_h1]:border-l-4 [&_h1]:border-amber-400 [&_h1]:pl-3 [&_h1]:text-xl [&_h1]:font-extrabold [&_h1]:text-amber-200 [&_h2]:mb-2 [&_h2]:mt-6 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-slate-100 [&_h3]:mb-2 [&_h3]:mt-5 [&_h3]:text-base [&_h3]:font-bold [&_h3]:text-slate-100 [&_img]:my-4 [&_img]:w-full [&_img]:rounded-xl [&_img]:border [&_img]:border-slate-800 [&_p]:mb-3.5 [&_strong]:font-bold [&_strong]:text-slate-50`}
+                        dangerouslySetInnerHTML={{ __html: entry.html ?? '' }}
+                      />
+                    );
+                  })()}
+                </div>
+              ) : isEmbeddableEndfieldUrl(activeNote) &&
+                endfieldViewMode === 'embed' ? (
+                <div className="mt-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/70 px-3.5 py-2 text-[11px]">
+                    <span className="text-slate-400">
+                      Catatan: tombol suara di halaman asli tidak bisa dikontrol
+                      otomatis karena batas keamanan browser. Untuk baca tanpa
+                      musik & teks lebih besar, gunakan mode{' '}
+                      <button
+                        type="button"
+                        onClick={() => setEndfieldViewMode('reader')}
+                        className="font-semibold text-amber-300 underline hover:text-amber-200"
+                      >
+                        Baca Rapi
+                      </button>
+                      .
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <span className="mr-1 text-slate-400">Zoom:</span>
+                      {[100, 125, 150].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setEmbedZoom(pct)}
+                          className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                            embedZoom === pct
+                              ? 'bg-emerald-500/20 text-emerald-200'
+                              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="overflow-auto rounded-xl border border-slate-800 bg-slate-950">
+                    <div
+                      style={{
+                        width: `${embedZoom}%`,
+                        height: `${Math.round(78 * (100 / embedZoom))}vh`,
+                        minHeight: '600px',
+                        transformOrigin: 'top left',
+                      }}
+                    >
+                      <iframe
+                        key={activeNote.sourceUrl}
+                        src={activeNote.sourceUrl}
+                        title={activeNote.title}
+                        allow="autoplay 'none'"
+                        className="h-full w-full bg-white"
+                        style={{
+                          transform: `scale(${embedZoom / 100})`,
+                          transformOrigin: 'top left',
+                          width: `${(100 / embedZoom) * 100}%`,
+                          height: `${(100 / embedZoom) * 100}%`,
+                        }}
+                        loading="lazy"
+                        referrerPolicy="no-referrer-when-downgrade"
+                      />
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <>
