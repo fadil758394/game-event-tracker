@@ -160,10 +160,25 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const MAX_HTML_BYTES = 2 * 1024 * 1024;
+    const contentLength = Number(res.headers.get('content-length') ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_HTML_BYTES) {
+      return NextResponse.json(
+        { error: 'Ukuran halaman artikel terlalu besar.' },
+        { status: 502 }
+      );
+    }
+
     const pageHtml = await res.text();
+    if (pageHtml.length > MAX_HTML_BYTES) {
+      return NextResponse.json(
+        { error: 'Ukuran halaman artikel terlalu besar.' },
+        { status: 502 }
+      );
+    }
     const rawChunk = extractEndfieldArticleChunk(pageHtml);
 
-    if (!rawChunk) {
+    if (!rawChunk || rawChunk.length > 512 * 1024) {
       return NextResponse.json(
         { error: 'Isi artikel tidak ditemukan di halaman resmi.' },
         { status: 404 }

@@ -12,7 +12,7 @@ import {
   Repeat2,
 } from 'lucide-react';
 import { MasonryGrid } from '@/components/MasonryGrid';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { GAMES, GAME_ORDER } from '@/lib/games';
 import {
   OFFICIAL_X_ACCOUNTS,
@@ -60,9 +60,18 @@ export function OfficialXFeed({
   >({});
 
   const loadFeedFromApi = useCallback(async (force: boolean) => {
-    const url = force ? '/api/x-feed?force=1' : '/api/x-feed';
+    const headers: Record<string, string> = {};
+    let shouldForce = force;
+    if (shouldForce && auth?.currentUser) {
+      const token = await auth.currentUser.getIdToken();
+      headers.Authorization = `Bearer ${token}`;
+    } else if (shouldForce && !auth?.currentUser) {
+      shouldForce = false;
+    }
+    const url = shouldForce ? '/api/x-feed?force=1' : '/api/x-feed';
     const res = await fetch(url, {
-      cache: force ? 'no-store' : 'default',
+      cache: shouldForce ? 'no-store' : 'default',
+      headers,
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return (await res.json()) as XFeedResponse;

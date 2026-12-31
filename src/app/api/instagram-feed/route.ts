@@ -8,6 +8,7 @@ import {
   fetchOfficialInstagramFeed,
   sortInstagramPostsDesc,
 } from '@/lib/monidInstagram';
+import { verifyOwnerRequest } from '@/lib/sync/ownerAuth';
 import { GameId } from '@/types/event';
 
 export const maxDuration = 60;
@@ -91,6 +92,16 @@ export async function GET(req: NextRequest) {
   const nowMs = Date.now();
   const force = req.nextUrl.searchParams.get('force') === '1';
 
+  if (force) {
+    const authResult = await verifyOwnerRequest(req);
+    if (!authResult.ok) {
+      return NextResponse.json(
+        { error: authResult.error || 'Hanya owner yang dapat memaksa refresh feed.' },
+        { status: authResult.status }
+      );
+    }
+  }
+
   if (cachedFeed && cachedFeed.configured) {
     const age = nowMs - cachedFeed.fetchedAt;
     if ((!force && age < FEED_CACHE_TTL_MS) || (force && age < FORCE_COOLDOWN_MS)) {
@@ -102,6 +113,35 @@ export async function GET(req: NextRequest) {
           },
         }
       );
+    }
+  }
+
+  if (!force) {
+    const db = getServerAdminFirestore();
+    if (db) {
+      try {
+        const snap = await db.collection('social_feeds').doc('instagram').get();
+        const data = snap.data();
+        const fetchedAt = typeof data?.fetchedAt === 'number' ? data.fetchedAt : 0;
+        const items = Array.isArray(data?.items) ? (data.items as InstagramPostItem[]) : [];
+        if (items.length > 0 && nowMs - fetchedAt < FEED_CACHE_TTL_MS) {
+          const fromDb: InstagramFeedResponse = {
+            configured: true,
+            items,
+            fetchedAt,
+            sourceErrors: (data?.sourceErrors as Partial<Record<GameId, string>>) ?? {},
+            cached: true,
+          };
+          cachedFeed = fromDb;
+          return NextResponse.json(fromDb, {
+            headers: {
+              'Cache-Control': 'public, max-age=180, stale-while-revalidate=900',
+            },
+          });
+        }
+      } catch {
+        // lanjut fallback fetch jika pembacaan cache Firestore gagal
+      }
     }
   }
 

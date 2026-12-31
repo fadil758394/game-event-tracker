@@ -28,10 +28,10 @@ export default function MobileAuthBridgePage() {
       const result = await signInWithPopup(auth, provider);
       const email = (result.user.email || '').trim().toLowerCase();
 
-      if (email !== OWNER_EMAIL) {
+      if (!result.user.emailVerified || email !== OWNER_EMAIL) {
         setStatus('error');
         setMessage(
-          `Akun ${email || '(tidak diketahui)'} bukan akun owner (${OWNER_EMAIL}).`
+          `Akun ${email || '(tidak diketahui)'} tidak memiliki izin akses owner.`
         );
         return;
       }

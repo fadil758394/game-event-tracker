@@ -12,7 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { MasonryGrid } from '@/components/MasonryGrid';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { GAMES, GAME_ORDER } from '@/lib/games';
 import {
   InstagramFeedResponse,
@@ -68,9 +68,18 @@ export function OfficialInstagramFeed({
   >({});
 
   const loadFeedFromApi = useCallback(async (force: boolean) => {
-    const url = force ? '/api/instagram-feed?force=1' : '/api/instagram-feed';
+    const headers: Record<string, string> = {};
+    let shouldForce = force;
+    if (shouldForce && auth?.currentUser) {
+      const token = await auth.currentUser.getIdToken();
+      headers.Authorization = `Bearer ${token}`;
+    } else if (shouldForce && !auth?.currentUser) {
+      shouldForce = false;
+    }
+    const url = shouldForce ? '/api/instagram-feed?force=1' : '/api/instagram-feed';
     const res = await fetch(url, {
-      cache: force ? 'no-store' : 'default',
+      cache: shouldForce ? 'no-store' : 'default',
+      headers,
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return (await res.json()) as InstagramFeedResponse;

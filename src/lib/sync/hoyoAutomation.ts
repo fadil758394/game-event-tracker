@@ -311,7 +311,9 @@ export function interpretRedeemResponse(
 }
 
 function resolveCookie(credentials?: HoYoAutomationCredentials): string {
-  return (credentials?.cookie ?? process.env.HOYOLAB_COOKIE ?? '').trim();
+  return credentials !== undefined
+    ? (credentials.cookie ?? '').trim()
+    : (process.env.HOYOLAB_COOKIE ?? '').trim();
 }
 
 async function discoverHoYoRoles(

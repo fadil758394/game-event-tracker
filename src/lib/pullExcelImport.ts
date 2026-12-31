@@ -164,14 +164,30 @@ function findColumnIndex(headers: string[], aliases: string[]): number {
  * Mem-parsing file Excel (.xlsx / .xls), termasuk format export resmi Paimon.moe
  * maupun spreadsheet pull B5 umum.
  */
+const MAX_EXCEL_BYTES = 10 * 1024 * 1024;
+const MAX_EXCEL_SHEETS = 20;
+const MAX_EXCEL_ROWS_PER_SHEET = 10_000;
+
 export function parsePullExcelWorkbook(
   buffer: ArrayBuffer | Uint8Array,
   defaultGameId: GameId,
   nowMs = Date.now()
 ): PullExcelParseResult {
+  if (buffer.byteLength > MAX_EXCEL_BYTES) {
+    return {
+      format: 'generic_xlsx',
+      entries: [],
+      skippedCount: 0,
+      warnings: ['Ukuran file Excel melebihi batas aman 10 MB.'],
+    };
+  }
+
   let workbook: XLSX.WorkBook;
   try {
-    workbook = XLSX.read(buffer, { type: 'array' });
+    workbook = XLSX.read(buffer, {
+      type: 'array',
+      sheetRows: MAX_EXCEL_ROWS_PER_SHEET,
+    });
   } catch {
     return {
       format: 'generic_xlsx',
@@ -187,7 +203,7 @@ export function parsePullExcelWorkbook(
   const allEntries: PullHistoryFormValues[] = [];
   let skippedCount = 0;
 
-  for (const sheetName of workbook.SheetNames) {
+  for (const sheetName of workbook.SheetNames.slice(0, MAX_EXCEL_SHEETS)) {
     const bannerType = sheetNameToBannerType(sheetName);
     if (!bannerType) continue;
 
