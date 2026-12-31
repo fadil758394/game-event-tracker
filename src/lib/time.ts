@@ -143,3 +143,30 @@ export function getCountdown(endTimeMs: number, nowMs: number): CountdownParts {
 
   return { days, hours, minutes, seconds, label, urgency };
 }
+
+export interface EventCountdownParts extends CountdownParts {
+  phase: 'upcoming' | 'ongoing' | 'ended';
+}
+
+export function getEventCountdown(
+  startTimeMs: number,
+  endTimeMs: number,
+  nowMs: number
+): EventCountdownParts {
+  if (nowMs < startTimeMs) {
+    const untilStart = getCountdown(startTimeMs, nowMs);
+    return {
+      ...untilStart,
+      label: `Mulai ${untilStart.label}`,
+      urgency: 'normal',
+      phase: 'upcoming',
+    };
+  }
+
+  const untilEnd = getCountdown(endTimeMs, nowMs);
+  return {
+    ...untilEnd,
+    phase: untilEnd.urgency === 'ended' ? 'ended' : 'ongoing',
+  };
+}
+

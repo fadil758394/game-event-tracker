@@ -22,7 +22,7 @@ import {
   formatWibDateTime,
   formatWibShortDate,
   formatWibWeekday,
-  getCountdown,
+  getEventCountdown,
   getWibDayStartMs,
 } from '@/lib/time';
 import { GameEvent, GameId } from '@/types/event';
@@ -494,7 +494,11 @@ export function TimelineGantt({
                               const widthPx = Math.max(rawWidthPx, 44);
                               const topPx =
                                 12 + laneIdx * (BAR_HEIGHT_PX + BAR_GAP_PX);
-                              const countdown = getCountdown(ev.endTime, now);
+                              const countdown = getEventCountdown(
+                                ev.startTime,
+                                ev.endTime,
+                                now
+                              );
 
                                 const hasBanner = Boolean(ev.imageUrl?.trim());
                                 const bannerWidthPx = Math.min(
@@ -605,7 +609,11 @@ export function TimelineGantt({
             ) : (
               sortedForList.map((ev) => {
                 const game = GAMES[ev.gameId];
-                const countdown = getCountdown(ev.endTime, now);
+                const countdown = getEventCountdown(
+                  ev.startTime,
+                  ev.endTime,
+                  now
+                );
                 return (
                   <div
                     key={ev.id}
@@ -666,7 +674,9 @@ export function TimelineGantt({
                           className="mt-0.5 font-mono text-[11px] text-slate-400"
                           suppressHydrationWarning
                         >
-                          Sampai {formatWibDateTime(ev.endTime)}
+                          {countdown.phase === 'upcoming'
+                            ? `Mulai ${formatWibDateTime(ev.startTime)}`
+                            : `Sampai ${formatWibDateTime(ev.endTime)}`}
                         </p>
                         {ev.personalNote && (
                           <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-200">
@@ -682,11 +692,13 @@ export function TimelineGantt({
                       className={`shrink-0 rounded-md px-2 py-1 font-mono text-[11px] font-semibold ${
                         ev.completed
                           ? 'bg-emerald-500/15 text-emerald-300'
-                          : countdown.urgency === 'critical'
-                            ? 'bg-rose-500/20 text-rose-300'
-                            : countdown.urgency === 'warning'
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-slate-800 text-slate-300'
+                          : countdown.phase === 'upcoming'
+                            ? 'bg-sky-500/15 text-sky-300'
+                            : countdown.urgency === 'critical'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : countdown.urgency === 'warning'
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-slate-800 text-slate-300'
                       }`}
                     >
                       {ev.completed ? 'Selesai' : countdown.label}

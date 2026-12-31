@@ -31,6 +31,7 @@ import {
   WIB_OFFSET_MS,
   fromWibDateTimeInput,
   getCountdown,
+  getEventCountdown,
   getWibDayStartMs,
   toWibDateTimeInput,
 } from '../src/lib/time';
@@ -77,6 +78,28 @@ test('time.ts: getCountdown urgency thresholds', () => {
   assert.equal(getCountdown(now + 2 * 3600_000, now).urgency, 'critical');
   assert.equal(getCountdown(now + 48 * 3600_000, now).urgency, 'warning');
   assert.equal(getCountdown(now + 5 * DAY_MS, now).urgency, 'normal');
+});
+
+test('time.ts: getEventCountdown counts down to start before event begins and end after it starts', () => {
+  const start = Date.UTC(2026, 4, 12, 10, 0, 0);
+  const end = Date.UTC(2026, 4, 20, 10, 0, 0);
+
+  const upcoming = getEventCountdown(start, end, start - 3 * 3600_000);
+  assert.equal(upcoming.phase, 'upcoming');
+  assert.equal(upcoming.urgency, 'normal');
+  assert.equal(upcoming.hours, 3);
+  assert.equal(upcoming.label, 'Mulai 03j 00m 00d');
+
+  const ongoing = getEventCountdown(start, end, start + 3600_000);
+  assert.equal(ongoing.phase, 'ongoing');
+  assert.equal(ongoing.days, 7);
+  assert.equal(ongoing.hours, 23);
+  assert.equal(ongoing.label, '7h 23j 00m 00d');
+
+  const ended = getEventCountdown(start, end, end + 1000);
+  assert.equal(ended.phase, 'ended');
+  assert.equal(ended.urgency, 'ended');
+  assert.equal(ended.label, 'Berakhir');
 });
 
 test('resets.ts: daily reset boundary at 03:00 WIB', () => {
