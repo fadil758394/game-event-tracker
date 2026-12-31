@@ -1039,6 +1039,12 @@ export function PrefarmTrackerPanel({
                                       }
                                       onKeyDown={(e) => {
                                         if (e.key === 'Enter') {
+                                          if (
+                                            e.nativeEvent.isComposing ||
+                                            e.nativeEvent.keyCode === 229
+                                          ) {
+                                            return;
+                                          }
                                           commitDirectEdit(
                                             plan,
                                             item.id,

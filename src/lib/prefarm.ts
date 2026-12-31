@@ -41,7 +41,7 @@ const WEEKDAY_SHORT: Record<number, string> = {
 
 export function formatDomainDaysLabel(domainDays: number[]): string {
   if (!domainDays || domainDays.length === 0) return 'Buka setiap hari';
-  const sorted = [...domainDays].sort((a, b) => a - b);
+  const sorted = domainDays.toSorted((a, b) => a - b);
   return `${sorted.map((d) => WEEKDAY_SHORT[d] ?? '').filter(Boolean).join(' / ')} & Min`;
 }
 

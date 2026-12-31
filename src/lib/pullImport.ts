@@ -140,7 +140,7 @@ function inferSequentialResults(
     notes?: string;
   }>
 ): PullHistoryFormValues[] {
-  const ordered = [...items].sort((a, b) => a.pulledAt - b.pulledAt);
+  const ordered = items.toSorted((a, b) => a.pulledAt - b.pulledAt);
   let nextGuaranteed = false;
 
   const out: PullHistoryFormValues[] = ordered.map((item) => {

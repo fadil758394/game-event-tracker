@@ -110,7 +110,7 @@ export function useGachaPlans(canSyncCloud: boolean): UseGachaPlansResult {
   }, [mode]);
 
   const persistLocal = useCallback((next: GachaPlan[]) => {
-    const sorted = [...next].sort((a, b) => a.targetDate - b.targetDate);
+    const sorted = next.toSorted((a, b) => a.targetDate - b.targetDate);
     setPlans(sorted);
     try {
       window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(sorted));

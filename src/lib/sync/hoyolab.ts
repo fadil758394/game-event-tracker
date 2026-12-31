@@ -489,8 +489,8 @@ export function sortFeaturedCharacters(
   characters: GameProfileCharacter[],
   limit = 24
 ): GameProfileCharacter[] {
-  return [...characters]
-    .sort((a, b) => {
+  return characters
+    .toSorted((a, b) => {
       if (b.rarity !== a.rarity) return b.rarity - a.rarity;
       if (b.level !== a.level) return b.level - a.level;
       const rankDiff = (b.rank ?? 0) - (a.rank ?? 0);

@@ -742,21 +742,15 @@ async function fetchJsonWithTimeout<T>(
   fetchImpl: typeof fetch,
   timeoutMs = 12_000
 ): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetchImpl(url, {
-      headers: { 'User-Agent': ENKA_USER_AGENT, Accept: 'application/json' },
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
+  const res = await fetchImpl(url, {
+    headers: { 'User-Agent': ENKA_USER_AGENT, Accept: 'application/json' },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
   }
+  return (await res.json()) as T;
 }
 
 async function loadGenshinMetadata(
@@ -853,8 +847,6 @@ export async function fetchEnkaShowcase(
       ? `https://enka.network/api/hsr/uid/${encodeURIComponent(uid)}/`
       : `https://enka.network/api/uid/${encodeURIComponent(uid)}/`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
   let res: Response;
   try {
     res = await fetchImpl(apiUrl, {
@@ -863,13 +855,11 @@ export async function fetchEnkaShowcase(
         Accept: 'application/json',
       },
       cache: 'no-store',
-      signal: controller.signal,
+      signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi terputus';
-    throw new Error(`Gagal menghubungi Enka.Network: ${msg}`);
-  } finally {
-    clearTimeout(timer);
+    throw new Error(`Gagal menghubungi Enka.Network: ${msg}`, { cause: err });
   }
 
   if (!res.ok) {

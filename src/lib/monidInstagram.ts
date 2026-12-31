@@ -259,7 +259,7 @@ function extractPostArray(rawOutput: unknown, depth: number = 0): unknown[] {
 export function sortInstagramPostsDesc(
   items: InstagramPostItem[]
 ): InstagramPostItem[] {
-  return [...items].sort((a, b) => {
+  return items.toSorted((a, b) => {
     const ta = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
     const tb = b.publishedAt ? Date.parse(b.publishedAt) : NaN;
     if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;

@@ -74,7 +74,7 @@ function normalizePost(id: string, raw: Record<string, unknown>): PinnedXPost | 
 }
 
 function sortPostsDesc(list: PinnedXPost[]): PinnedXPost[] {
-  return [...list].sort((a, b) => b.createdAt - a.createdAt);
+  return list.toSorted((a, b) => b.createdAt - a.createdAt);
 }
 
 function readLocalPinnedPosts(): PinnedXPost[] {

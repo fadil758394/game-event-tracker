@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Plus, Save, Trash2, Users, X } from 'lucide-react';
 import { GAMES } from '@/lib/games';
 import { META_TIERS, slugifyMetaId } from '@/lib/metaGuides';
@@ -124,19 +124,34 @@ export function MetaTeamModal({
     }
   };
 
+  const titleId = useId();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-800 bg-[#0f141e] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-800/90 px-5 py-4">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-sky-400" />
-            <h3 className="text-base font-bold text-slate-100">
+            <h3 id={titleId} className="text-base font-bold text-slate-100">
               {team ? `Edit Tim: ${team.name}` : `Tambah Tim (${game.shortName})`}
             </h3>
           </div>

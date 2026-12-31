@@ -60,7 +60,7 @@ export function XTweetEmbedCard({ post, onDelete }: XTweetEmbedCardProps) {
     const container = containerRef.current;
     if (!container) return;
 
-    container.innerHTML = '';
+    container.replaceChildren();
 
     const mountTweet = async () => {
       try {
@@ -95,7 +95,7 @@ export function XTweetEmbedCard({ post, onDelete }: XTweetEmbedCardProps) {
     return () => {
       cancelled = true;
       if (container) {
-        container.innerHTML = '';
+        container.replaceChildren();
       }
     };
   }, [post.tweetId]);

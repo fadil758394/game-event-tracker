@@ -18,7 +18,7 @@ const FORCE_COOLDOWN_MS = 2 * 60 * 1000;
 let cachedFeed: YoutubeFeedResponse | null = null;
 
 function sortYoutubeVideosDesc(items: YoutubeVideoItem[]): YoutubeVideoItem[] {
-  return [...items].sort((a, b) => {
+  return items.toSorted((a, b) => {
     const ta = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
     const tb = b.publishedAt ? Date.parse(b.publishedAt) : NaN;
     if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;

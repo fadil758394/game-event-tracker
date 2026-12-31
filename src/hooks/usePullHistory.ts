@@ -109,7 +109,7 @@ export function usePullHistory(canSyncCloud: boolean): UsePullHistoryResult {
   }, [mode]);
 
   const persistLocal = useCallback((next: PullHistoryEntry[]) => {
-    const sorted = [...next].sort((a, b) => b.pulledAt - a.pulledAt);
+    const sorted = next.toSorted((a, b) => b.pulledAt - a.pulledAt);
     setEntries(sorted);
     try {
       window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(sorted));

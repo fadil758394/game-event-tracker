@@ -26,21 +26,47 @@ body {
 }
 
 /* Custom sleek dark scrollbar */
-.timeline-scroll::-webkit-scrollbar {
-  height: 8px;
-  width: 8px;
+.timeline-scroll {
+  --scrollbar-thumb: #475569;
+  --scrollbar-thumb-hover: #64748b;
+  --scrollbar-track: #0f131d;
+
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-.timeline-scroll::-webkit-scrollbar-track {
-  background: #0f131d;
-  border-radius: 9999px;
+@supports not (scrollbar-color: auto) {
+  .timeline-scroll {
+    scrollbar-width: auto;
+  }
+
+  .timeline-scroll::-webkit-scrollbar {
+    height: 8px;
+    width: 8px;
+  }
+
+  .timeline-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 9999px;
+  }
+
+  .timeline-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  .timeline-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
-.timeline-scroll::-webkit-scrollbar-thumb {
-  background: #2b3448;
-  border-radius: 9999px;
-}
+/* Respect reduced motion on persistent loading animations while preserving color transitions */
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse {
+    animation: none;
+  }
 
-.timeline-scroll::-webkit-scrollbar-thumb:hover {
-  background: #3f4c68;
+  .animate-spin {
+    animation-duration: 6s;
+  }
 }

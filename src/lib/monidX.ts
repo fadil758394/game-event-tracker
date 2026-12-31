@@ -267,7 +267,7 @@ function extractImageUrl(raw: Record<string, unknown>): string | null {
 }
 
 export function sortXPostsDesc(items: XPostItem[]): XPostItem[] {
-  return [...items].sort((a, b) => {
+  return items.toSorted((a, b) => {
     const ta = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
     const tb = b.publishedAt ? Date.parse(b.publishedAt) : NaN;
     if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -208,6 +208,18 @@ export function MetaCharacterModal({
     }
   };
 
+  const titleId = useId();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const prydwenUrl = getPrydwenCharacterUrl(
     gameId,
     character?.prydwenSlug || character?.name || ''
@@ -219,6 +231,9 @@ export function MetaCharacterModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-800 bg-[#0f141e] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -261,7 +276,10 @@ export function MetaCharacterModal({
                 </>
               )}
             </div>
-            <h3 className="mt-1.5 truncate text-lg font-bold text-slate-100">
+            <h3
+              id={titleId}
+              className="mt-1.5 truncate text-lg font-bold text-slate-100"
+            >
               {mode === 'view' && character
                 ? character.name
                 : character

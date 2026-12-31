@@ -46,7 +46,7 @@ const BAR_GAP_PX = 8;
  * agar bar yang waktunya tumpang tindih tersusun rapi tanpa saling menimpa.
  */
 function packIntoLanes(gameEvents: GameEvent[]): GameEvent[][] {
-  const sorted = [...gameEvents].sort((a, b) => a.startTime - b.startTime);
+  const sorted = gameEvents.toSorted((a, b) => a.startTime - b.startTime);
   const lanes: GameEvent[][] = [];
 
   for (const ev of sorted) {
@@ -124,7 +124,7 @@ export function TimelineGantt({
   }, [viewMode, zoomIndex]);
 
   const sortedForList = useMemo(
-    () => [...events].sort((a, b) => a.endTime - b.endTime),
+    () => events.toSorted((a, b) => a.endTime - b.endTime),
     [events]
   );
 
