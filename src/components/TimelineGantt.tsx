@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   CalendarRange,
@@ -39,6 +33,8 @@ interface TimelineGanttProps {
   events: GameEvent[];
   selectedGames: GameId[];
   now: number;
+  hideCompleted: boolean;
+  onToggleHideCompleted: () => void;
   onSelectEvent: (event: GameEvent) => void;
   onToggleComplete: (event: GameEvent) => void;
 }
@@ -48,41 +44,6 @@ const ZOOM_WIDTHS = [40, 56, 84] as const;
 const ZOOM_LABELS = ['Padat', 'Normal', 'Lebar'] as const;
 const BAR_HEIGHT_PX = 38;
 const BAR_GAP_PX = 8;
-const HIDE_COMPLETED_STORAGE_KEY = 'timeline_hide_completed_v1';
-const hideCompletedListeners = new Set<() => void>();
-
-function subscribeHideCompleted(cb: () => void) {
-  hideCompletedListeners.add(cb);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === HIDE_COMPLETED_STORAGE_KEY) cb();
-  };
-  window.addEventListener('storage', onStorage);
-  return () => {
-    hideCompletedListeners.delete(cb);
-    window.removeEventListener('storage', onStorage);
-  };
-}
-
-function getHideCompletedSnapshot(): boolean {
-  try {
-    return window.localStorage.getItem(HIDE_COMPLETED_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function getHideCompletedServerSnapshot(): boolean {
-  return false;
-}
-
-function setHideCompletedPref(next: boolean) {
-  try {
-    window.localStorage.setItem(HIDE_COMPLETED_STORAGE_KEY, next ? '1' : '0');
-  } catch {
-    // Ignore storage quota/privacy errors
-  }
-  hideCompletedListeners.forEach((cb) => cb());
-}
 
 /**
  * Mengelompokkan event dalam satu game ke beberapa baris (lane)
@@ -114,17 +75,14 @@ export function TimelineGantt({
   events,
   selectedGames,
   now,
+  hideCompleted,
+  onToggleHideCompleted,
   onSelectEvent,
   onToggleComplete,
 }: TimelineGanttProps) {
   const [futureDays, setFutureDays] = useState<7 | 14 | 21 | 30>(14);
   const [zoomIndex, setZoomIndex] = useState<0 | 1 | 2>(1);
   const [viewMode, setViewMode] = useState<'gantt' | 'list' | 'calendar'>('gantt');
-  const hideCompleted = useSyncExternalStore(
-    subscribeHideCompleted,
-    getHideCompletedSnapshot,
-    getHideCompletedServerSnapshot
-  );
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const completedCount = useMemo(
@@ -258,7 +216,7 @@ export function TimelineGantt({
             id="btn-toggle-hide-completed"
             type="button"
             aria-pressed={hideCompleted}
-            onClick={() => setHideCompletedPref(!hideCompleted)}
+            onClick={onToggleHideCompleted}
             title={
               hideCompleted
                 ? 'Tampilkan kembali event yang sudah ditandai selesai'
@@ -636,7 +594,7 @@ export function TimelineGantt({
                 {hideCompleted && completedCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => setHideCompletedPref(false)}
+                    onClick={onToggleHideCompleted}
                     className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20"
                   >
                     <Eye className="h-3.5 w-3.5" />

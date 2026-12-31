@@ -129,6 +129,8 @@ export default function HomePage() {
     resetBuiltinQuickLinks,
     toggleHiddenPanel,
     resetHiddenPanels,
+    hideCompletedEvents,
+    toggleHideCompletedEvents,
     replacePreferences,
   } = useUserPreferences(canSyncCloud);
 
@@ -1130,6 +1132,8 @@ export default function HomePage() {
                     events={visibleTimelineEvents}
                     selectedGames={selectedGames}
                     now={now}
+                    hideCompleted={hideCompletedEvents}
+                    onToggleHideCompleted={toggleHideCompletedEvents}
                     onSelectEvent={(ev) => setDetailEventId(ev.id)}
                     onToggleComplete={toggleComplete}
                   />

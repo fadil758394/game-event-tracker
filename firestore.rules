@@ -820,9 +820,17 @@ service cloud.firestore {
         'hiddenPanels',
         'updatedAt'
       ];
+      let allowedFields = [
+        'hiatusGames',
+        'customQuickLinks',
+        'quickLinkOverrides',
+        'hiddenPanels',
+        'hideCompletedEvents',
+        'updatedAt'
+      ];
 
       return prefId == 'default' &&
-        hasOnlyAllowedFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
         hasRequiredFields(requiredFields) &&
         data.hiatusGames is list &&
         data.hiatusGames.size() <= 3 &&
@@ -837,6 +845,7 @@ service cloud.firestore {
         data.quickLinkOverrides.edited.size() <= 50 &&
         data.hiddenPanels is list &&
         data.hiddenPanels.size() <= 20 &&
+        (!('hideCompletedEvents' in data) || data.hideCompletedEvents is bool) &&
         data.updatedAt is timestamp;
     }
 

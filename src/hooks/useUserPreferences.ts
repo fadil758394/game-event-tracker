@@ -21,12 +21,14 @@ import {
 import { GameId } from '@/types/event';
 
 export const HIATUS_STORAGE_KEY = 'game-event-tracker-hiatus-games-v1';
+export const TIMELINE_HIDE_COMPLETED_STORAGE_KEY = 'timeline_hide_completed_v1';
 
 export interface UserPreferencesState {
   hiatusGames: GameId[];
   customQuickLinks: QuickLinkItem[];
   quickLinkOverrides: QuickLinkBuiltinOverrides;
   hiddenPanels: DashboardPanelId[];
+  hideCompletedEvents: boolean;
 }
 
 const DEFAULT_PREFERENCES: UserPreferencesState = {
@@ -34,6 +36,7 @@ const DEFAULT_PREFERENCES: UserPreferencesState = {
   customQuickLinks: [],
   quickLinkOverrides: EMPTY_QUICK_LINK_OVERRIDES,
   hiddenPanels: [],
+  hideCompletedEvents: false,
 };
 
 function sanitizeHiatusGames(raw: unknown): GameId[] {
@@ -57,6 +60,7 @@ function readLocalPreferences(): UserPreferencesState {
   let quickLinkOverrides: QuickLinkBuiltinOverrides =
     EMPTY_QUICK_LINK_OVERRIDES;
   let hiddenPanels: DashboardPanelId[] = [];
+  let hideCompletedEvents = false;
 
   try {
     const rawHiatus = window.localStorage.getItem(HIATUS_STORAGE_KEY);
@@ -90,12 +94,23 @@ function readLocalPreferences(): UserPreferencesState {
   } catch {
     // ignore
   }
+  try {
+    const rawHideCompleted = window.localStorage.getItem(
+      TIMELINE_HIDE_COMPLETED_STORAGE_KEY
+    );
+    if (rawHideCompleted === '1' || rawHideCompleted === 'true') {
+      hideCompletedEvents = true;
+    }
+  } catch {
+    // ignore
+  }
 
   return {
     hiatusGames,
     customQuickLinks,
     quickLinkOverrides,
     hiddenPanels,
+    hideCompletedEvents,
   };
 }
 
@@ -118,6 +133,10 @@ function writeLocalPreferences(prefs: UserPreferencesState): void {
       HIDDEN_PANELS_STORAGE_KEY,
       JSON.stringify(prefs.hiddenPanels)
     );
+    window.localStorage.setItem(
+      TIMELINE_HIDE_COMPLETED_STORAGE_KEY,
+      prefs.hideCompletedEvents ? '1' : '0'
+    );
   } catch {
     // ignore storage quota errors
   }
@@ -129,7 +148,8 @@ function hasAnyCustomPreference(prefs: UserPreferencesState): boolean {
     prefs.customQuickLinks.length > 0 ||
     prefs.quickLinkOverrides.hiddenIds.length > 0 ||
     Object.keys(prefs.quickLinkOverrides.edited).length > 0 ||
-    prefs.hiddenPanels.length > 0
+    prefs.hiddenPanels.length > 0 ||
+    prefs.hideCompletedEvents
   );
 }
 
@@ -148,6 +168,8 @@ export interface UseUserPreferencesResult extends UserPreferencesState {
   resetBuiltinQuickLinks: () => void;
   toggleHiddenPanel: (panelId: DashboardPanelId) => void;
   resetHiddenPanels: () => void;
+  toggleHideCompletedEvents: () => void;
+  setHideCompletedEvents: (next: boolean) => void;
   replacePreferences: (patch: Partial<UserPreferencesState>) => void;
 }
 
@@ -174,6 +196,7 @@ export function useUserPreferences(
           customQuickLinks: next.customQuickLinks,
           quickLinkOverrides: next.quickLinkOverrides,
           hiddenPanels: next.hiddenPanels,
+          hideCompletedEvents: next.hideCompletedEvents,
           updatedAt: Timestamp.fromMillis(Date.now()),
         });
       } catch (err) {
@@ -219,6 +242,7 @@ export function useUserPreferences(
               data.quickLinkOverrides
             ),
             hiddenPanels: sanitizeHiddenPanels(data.hiddenPanels),
+            hideCompletedEvents: Boolean(data.hideCompletedEvents),
           };
           setPrefs(remote);
           prefsRef.current = remote;
@@ -385,6 +409,23 @@ export function useUserPreferences(
     }));
   }, [applyUpdate]);
 
+  const toggleHideCompletedEvents = useCallback(() => {
+    applyUpdate((prev) => ({
+      ...prev,
+      hideCompletedEvents: !prev.hideCompletedEvents,
+    }));
+  }, [applyUpdate]);
+
+  const setHideCompletedEvents = useCallback(
+    (next: boolean) => {
+      applyUpdate((prev) => ({
+        ...prev,
+        hideCompletedEvents: Boolean(next),
+      }));
+    },
+    [applyUpdate]
+  );
+
   const replacePreferences = useCallback(
     (patch: Partial<UserPreferencesState>) => {
       applyUpdate((prev) => ({
@@ -404,6 +445,10 @@ export function useUserPreferences(
           patch.hiddenPanels !== undefined
             ? sanitizeHiddenPanels(patch.hiddenPanels)
             : prev.hiddenPanels,
+        hideCompletedEvents:
+          patch.hideCompletedEvents !== undefined
+            ? Boolean(patch.hideCompletedEvents)
+            : prev.hideCompletedEvents,
       }));
     },
     [applyUpdate]
@@ -420,6 +465,8 @@ export function useUserPreferences(
     resetBuiltinQuickLinks,
     toggleHiddenPanel,
     resetHiddenPanels,
+    toggleHideCompletedEvents,
+    setHideCompletedEvents,
     replacePreferences,
   };
 }
