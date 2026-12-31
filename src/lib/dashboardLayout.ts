@@ -16,6 +16,7 @@ export type DashboardPanelId =
   | 'prefarm_tracker'
   | 'pull_history'
   | 'meta_guides'
+  | 'patch_notes'
   | 'x_feed';
 
 export interface DashboardPanelConfig {
@@ -115,6 +116,12 @@ export const DASHBOARD_PANELS: DashboardPanelConfig[] = [
     label: 'Meta & Build Hub',
     description: 'Tier List ala Prydwen, Team List, & rekomendasi build',
     group: 'meta',
+  },
+  {
+    id: 'patch_notes',
+    label: 'Rangkuman Update & Patch Notes',
+    description: 'Rangkuman resmi DEV Comm, versi baru, dan catatan patch tiap game',
+    group: 'updates',
   },
   {
     id: 'x_feed',

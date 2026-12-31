@@ -252,3 +252,132 @@ export async function safeUpsertRedeemCodes(
 
   return { syncedCount, newCodes };
 }
+
+export interface UpsertablePatchNote {
+  id: string;
+  gameId: GameId;
+  versionLabel: string;
+  title: string;
+  summary: string;
+  highlights: string[];
+  sections: Array<{
+    heading: string;
+    body?: string;
+    bullets: string[];
+  }>;
+  releaseDateText?: string;
+  publishedAt: number;
+  sourceUrl: string;
+  imageUrl?: string;
+}
+
+/**
+ * Upsert aman untuk koleksi `patch_notes`:
+ * - Tidak pernah menghapus data lama.
+ * - Tidak menimpa dokumen dengan `source === "manual"` atau `userEdited === true`.
+ * - Mempertahankan `personalNote` milik owner jika dokumen sudah ada.
+ */
+export async function safeUpsertPatchNotes(
+  db: Firestore,
+  notes: UpsertablePatchNote[]
+): Promise<{ syncedCount: number; newCount: number }> {
+  if (notes.length === 0) return { syncedCount: 0, newCount: 0 };
+
+  const nowTs = Timestamp.now();
+  const refs = notes.map((n) => db.collection('patch_notes').doc(n.id.slice(0, 128)));
+  const existingDocs = await db.getAll(...refs);
+
+  const batch = db.batch();
+  let syncedCount = 0;
+  let newCount = 0;
+
+  notes.forEach((note, idx) => {
+    const docSnap = existingDocs[idx];
+    const ref = refs[idx];
+
+    const safeTitle = sanitizeText(note.title, 200) || 'Pembaruan Versi';
+    const safeVersion = sanitizeText(note.versionLabel, 40) || 'Update';
+    const safeSummary = sanitizeText(note.summary, 1000);
+    const safeHighlights = (Array.isArray(note.highlights) ? note.highlights : [])
+      .map((h) => sanitizeText(h, 200))
+      .filter(Boolean)
+      .slice(0, 10);
+    const safeSections = (Array.isArray(note.sections) ? note.sections : [])
+      .slice(0, 25)
+      .map((sec) => {
+        const heading = sanitizeText(sec.heading, 140) || 'Detail';
+        const body = sanitizeText(sec.body ?? '', 1000);
+        const bullets = (Array.isArray(sec.bullets) ? sec.bullets : [])
+          .map((b) => sanitizeText(b, 500))
+          .filter(Boolean)
+          .slice(0, 20);
+        return {
+          heading,
+          body,
+          bullets,
+        };
+      });
+    const safeReleaseDate = sanitizeText(note.releaseDateText ?? '', 60);
+    const safeSourceUrl = sanitizeUrl(note.sourceUrl, 500);
+    const safeImageUrl = sanitizeUrl(note.imageUrl ?? '', 1000);
+    const publishedTs = Timestamp.fromMillis(
+      Number.isFinite(note.publishedAt) && note.publishedAt > 0
+        ? note.publishedAt
+        : Date.now()
+    );
+
+    if (docSnap.exists) {
+      const existing = docSnap.data();
+      if (existing?.source === 'manual' || existing?.userEdited === true) {
+        return;
+      }
+
+      batch.set(
+        ref,
+        {
+          gameId: note.gameId,
+          versionLabel: safeVersion,
+          title: safeTitle,
+          summary: safeSummary,
+          highlights: safeHighlights,
+          sections: safeSections,
+          releaseDateText: safeReleaseDate,
+          publishedAt: publishedTs,
+          sourceUrl: safeSourceUrl,
+          imageUrl: safeImageUrl,
+          source: 'scraper',
+          userEdited: false,
+          updatedAt: nowTs,
+        },
+        { merge: true }
+      );
+      syncedCount += 1;
+    } else {
+      batch.set(ref, {
+        gameId: note.gameId,
+        versionLabel: safeVersion,
+        title: safeTitle,
+        summary: safeSummary,
+        highlights: safeHighlights,
+        sections: safeSections,
+        releaseDateText: safeReleaseDate,
+        publishedAt: publishedTs,
+        sourceUrl: safeSourceUrl,
+        imageUrl: safeImageUrl,
+        source: 'scraper',
+        userEdited: false,
+        personalNote: '',
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      });
+      syncedCount += 1;
+      newCount += 1;
+    }
+  });
+
+  if (syncedCount > 0) {
+    await batch.commit();
+  }
+
+  return { syncedCount, newCount };
+}

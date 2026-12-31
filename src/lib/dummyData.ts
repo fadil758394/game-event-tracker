@@ -1,4 +1,4 @@
-import { GameEvent } from '@/types/event';
+import { GameEvent, PatchNote } from '@/types/event';
 import { DAY_MS } from './time';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -231,6 +231,89 @@ export function createDummyEvents(baseNow = Date.now()): GameEvent[] {
       completedAt: null,
       isHidden: false,
       lastScrapedAt: null,
+      createdAt: now - 1 * DAY_MS,
+      updatedAt: now - 1 * DAY_MS,
+    },
+  ];
+}
+
+export function createDummyPatchNotes(baseNow = Date.now()): PatchNote[] {
+  const now = baseNow;
+
+  return [
+    {
+      id: 'endfield_patch_3821',
+      gameId: 'endfield',
+      versionLabel: 'v2.0',
+      title: "[The Pallid's End] Version DEV Comm",
+      summary:
+        'Version 2.0 [The Pallid\'s End] meluncur pada 7 Jan 2027 bersamaan dengan perayaan 1st Anniversary Arknights: Endfield. Membuka region baru Cretaceous Frontiers (Gypsosia), mode roguelike baru Shattered Protocol, sistem kosmetik Adornments, serta berbagai peningkatan QoL dan grafis Ray Tracing.',
+      highlights: [
+        'Total hadiah 1st Anniversary: 18.500+ Oroberyl, 15 Headhunting Permit, selector 6★ Operator & 6★ Weapon permanen, serta outfit Perlica [Sunshine\'s Regression]',
+        'New Version Guide & Pre-Registration: klaim total hingga 2.000 Oroberyl + resource upgrade lewat halaman resmi',
+        'Region baru [Gypsosia] + Habsite Development & aturan baru AIC Factory (2 Live-Run + Auto-Run dengan AIC-CC)',
+        'Mode baru [Shattered Protocol] dengan Trial Operator Lv. 85 & boost otomatis untuk operator milik sendiri (termasuk 6★ Warfarin & Namtch)',
+        'Sistem kosmetik [Adornments] (Outfit, Accessory, Weapon Shell) + 15 slot Team Preset',
+      ],
+      sections: [
+        {
+          heading: 'AIC Factory Updates & Improvements',
+          body: 'Mode simulasi manajemen baru berpusat pada pengembangan pemukiman (Habsite Development) di Gypsosia.',
+          bullets: [
+            'Habsite Development: bangun pemukiman bersama Golden Branch Tribe untuk menghasilkan [Tasselite], tingkatkan Habitability, dan jalankan konvoi [Joint Cruise: Navway Revival].',
+            'AIC Factory Running Mode: hingga 2 region bisa berjalan dalam mode Live-Run, sementara region lainnya otomatis masuk Auto-Run yang menghasilkan [AIC-Convertible Certs (AIC-CC)].',
+            'Auto-Exchange Plans di PAC memungkinkan penukaran AIC-CC otomatis ke depot pilihan.',
+          ],
+        },
+        {
+          heading: 'New Gameplay Mode [Shattered Protocol]',
+          body: 'Event terbatas [Shattered Protocol: Template Framework] menghadirkan combat taktis dengan elemen roguelike, Frontline Team, dan Auxiliary Team.',
+          bullets: [
+            'Semua operator dapat dicoba termasuk 6★ [Warfarin] dan [Namtch].',
+            'Trial Operators: operator yang belum dimiliki tersedia sebagai Trial Lv. 85.',
+            'Enhancements for Owned Operators: operator milik sendiri ditingkatkan minimal ke Lv. 90, senjata Lv. 90, skill Mastery 1, dan Weapon Essence 5/5/2.',
+          ],
+        },
+        {
+          heading: 'Adornments System',
+          body: 'Sistem kustomisasi tampilan baru yang hanya memengaruhi visual (tanpa mengubah stat).',
+          bullets: [
+            'Tiga kategori independen yang bisa di-mix & match: Operator Outfit, Operator Accessory, dan Weapon Shell.',
+            'Max Potential 6★ Weapon Shell: mengumpulkan 6 copy senjata 6★ memberi Weapon Shell khusus (termasuk riwayat akuisisi sebelumnya via in-game mail).',
+          ],
+        },
+        {
+          heading: 'Main Mission Early Unlock & Story Improvements',
+          bullets: [
+            'Early Unlock Gypsosia: setelah menyelesaikan [Chapter I Process I: Break the Siege], pemain bisa langsung mengakses region Gypsosia & Chapter III.',
+            'Story Mode: opsi retry dengan tingkat kesulitan lebih rendah saat kalah melawan musuh cerita yang sulit.',
+            'Op Files: tampilan cabang progres cerita utama, ringkasan misi, dan cutscene terpilih di [Protosync > Op Files].',
+          ],
+        },
+        {
+          heading: 'Resource Acquisition, QoL & Graphics',
+          bullets: [
+            'Material baru [Eternoderma], [Weeping Ironleaf], dan [Kreidenstone] (bisa di-Transmute ke material region sebelumnya). Warfarin & Namtch masih memakai material lama.',
+            'Team Preset naik menjadi 15 slot dengan layar baru [All Teams] untuk deploy cepat.',
+            'Resource Management: bersihkan data narasi yang sudah dimainkan untuk menghemat storage di PC & Mobile.',
+            'Optimasi Ray Tracing (RTGI, WSRC, denoising) sehingga 1080p RT kini berjalan lebih mulus mulai dari RTX 2070.',
+            '5★ Operator [Purrchena] dan 5★ Weapon [Dessert Moment] masuk ke pool Headhunting & Arsenal Issue permanen.',
+          ],
+        },
+        {
+          heading: '1st Anniversary Gifts & New Version Guide',
+          bullets: [
+            'Annual Review Event [Footprints of Our Journey] dimulai 22 Jan 2027.',
+            'Total hadiah perayaan: 18.500+ Oroberyl, 15 Headhunting Permits, 6★ Operator permanen pilihan, 6★ Weapon permanen pilihan, dan Outfit Perlica [Sunshine\'s Regression].',
+            'Klaim hadiah New Version Guide (1.000 Oroberyl) & Pre-Register (+500 Oroberyl sebelum update, +500 setelah login).',
+          ],
+        },
+      ],
+      releaseDateText: '7 Jan 2027',
+      publishedAt: Date.UTC(2026, 11, 29, 10, 30, 0),
+      sourceUrl: 'https://endfield.gryphline.com/en-us/news/3821',
+      source: 'scraper',
+      userEdited: false,
       createdAt: now - 1 * DAY_MS,
       updatedAt: now - 1 * DAY_MS,
     },

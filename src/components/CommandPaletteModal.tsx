@@ -62,6 +62,7 @@ const TAB_ITEMS: Array<{ id: DashboardTab; label: string; desc: string }> = [
   { id: 'timeline', label: 'Timeline & Kalender', desc: 'Gantt horizontal, Daftar, & Kalender bulanan' },
   { id: 'planner', label: 'Planner & Kode', desc: 'Redeem Code, Gacha Planner, Pre-farm, Pull History' },
   { id: 'meta', label: 'Meta & Build Hub', desc: 'Tier List ala Prydwen, Team List, & Build' },
+  { id: 'updates', label: 'Update & Patch Notes', desc: 'Rangkuman DEV Comm, versi baru, & hadiah update resmi' },
   { id: 'feed', label: 'Berita & Feed X', desc: 'Berita resmi game & postingan X disematkan' },
 ];
 

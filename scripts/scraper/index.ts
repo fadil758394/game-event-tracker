@@ -3,6 +3,7 @@ import {
   getAdminFirestore,
   recordScraperStatus,
   safeUpsertGameEvents,
+  safeUpsertPatchNotes,
   safeUpsertRedeemCodes,
 } from './firebaseAdmin';
 import {
@@ -14,6 +15,7 @@ import {
 import { scrapeEndfield } from './sources/endfield';
 import { scrapeGenshin } from './sources/genshin';
 import { scrapeHsr } from './sources/hsr';
+import { scrapeAllPatchNotes } from './sources/patchNotes';
 import { scrapeAllRedeemCodes } from './sources/redeemCodes';
 import { scrapeSilverPalace } from './sources/silverPalace';
 import { syncSocialFeeds } from './sources/socialFeeds';
@@ -177,6 +179,43 @@ async function main() {
   } catch (err) {
     console.warn(
       `⚠️  [Social Feeds] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  // Jalankan auto-scraper rangkuman update / patch notes resmi secara independen
+  try {
+    const patchReport = await scrapeAllPatchNotes();
+    for (const err of patchReport.errors) {
+      console.warn(
+        `⚠️  [Patch Notes][${err.gameId}] Gagal: ${err.message}`
+      );
+    }
+
+    if (patchReport.notes.length > 0) {
+      console.log(
+        `📜 [Patch Notes] Menemukan ${patchReport.notes.length} rangkuman update resmi.`
+      );
+      if (DRY_RUN) {
+        patchReport.notes.forEach((note) => {
+          console.log(
+            `   • [${note.gameId}][${note.versionLabel}] ${note.title} (${note.sections.length} bagian, ${note.highlights.length} highlight)`
+          );
+        });
+      } else if (db) {
+        const { syncedCount, newCount } = await safeUpsertPatchNotes(
+          db,
+          patchReport.notes
+        );
+        console.log(
+          `   ↳ Patch notes tersinkron: ${syncedCount} (${newCount} artikel baru).`
+        );
+      }
+    } else {
+      console.log('ℹ️  [Patch Notes] Tidak ada artikel patch baru terdeteksi.');
+    }
+  } catch (err) {
+    console.warn(
+      `⚠️  [Patch Notes] Error tidak terduga: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 

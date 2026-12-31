@@ -316,6 +316,7 @@ export type DashboardTab =
   | 'timeline'
   | 'planner'
   | 'meta'
+  | 'updates'
   | 'feed';
 
 export type MetaTier =
@@ -524,6 +525,50 @@ export interface PullHistoryFormValues {
   result: PullResultType;
   pulledAt: number;
   notes?: string;
+}
+
+export type PatchNoteSource = 'scraper' | 'manual';
+
+export interface PatchNoteSection {
+  heading: string;
+  body?: string;
+  bullets: string[];
+}
+
+export interface PatchNote {
+  id: string;
+  gameId: GameId;
+  versionLabel: string;
+  title: string;
+  summary: string;
+  highlights: string[];
+  sections: PatchNoteSection[];
+  releaseDateText?: string;
+  /** UTC epoch milliseconds */
+  publishedAt: number;
+  sourceUrl: string;
+  imageUrl?: string;
+  source: PatchNoteSource;
+  userEdited?: boolean;
+  personalNote?: string;
+  /** UTC epoch milliseconds */
+  createdAt: number;
+  /** UTC epoch milliseconds */
+  updatedAt: number;
+}
+
+export interface PatchNoteFormValues {
+  gameId: GameId;
+  versionLabel: string;
+  title: string;
+  summary: string;
+  highlights: string[];
+  sections: PatchNoteSection[];
+  releaseDateText?: string;
+  publishedAt: number;
+  sourceUrl: string;
+  imageUrl?: string;
+  personalNote?: string;
 }
 
 

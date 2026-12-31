@@ -9,6 +9,7 @@ import {
   ListChecks,
   LogIn,
   Newspaper,
+  ScrollText,
   ShieldAlert,
   SlidersHorizontal,
   Trophy,
@@ -30,6 +31,7 @@ import {
 import { EnkaShowcasePanel } from '@/components/EnkaShowcasePanel';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { PatchCyclePanel } from '@/components/PatchCyclePanel';
+import { PatchNotesPanel } from '@/components/PatchNotesPanel';
 import { ScraperStatusModal } from '@/components/ScraperStatusModal';
 import {
   AppBackupPayload,
@@ -50,6 +52,7 @@ import { useEvents } from '@/hooks/useEvents';
 import { useGachaPlans } from '@/hooks/useGachaPlans';
 import { useGameProfiles } from '@/hooks/useGameProfiles';
 import { useMetaGuides } from '@/hooks/useMetaGuides';
+import { usePatchNotes } from '@/hooks/usePatchNotes';
 import { usePatchOverrides } from '@/hooks/usePatchOverrides';
 import { usePinnedXPosts } from '@/hooks/usePinnedXPosts';
 import { usePrefarmCatalog } from '@/hooks/usePrefarmCatalog';
@@ -97,6 +100,7 @@ const DASHBOARD_TABS: Array<{
   { id: 'timeline', label: 'Timeline', icon: CalendarRange },
   { id: 'planner', label: 'Planner & Kode', icon: Gift },
   { id: 'meta', label: 'Meta & Build', icon: Trophy },
+  { id: 'updates', label: 'Update', icon: ScrollText },
   { id: 'feed', label: 'Berita & X', icon: Newspaper },
 ];
 
@@ -214,6 +218,15 @@ export default function HomePage() {
     addPinnedPost,
     deletePinnedPost,
   } = usePinnedXPosts(canSyncCloud);
+  const {
+    patchNotes,
+    loading: patchNotesLoading,
+    error: patchNotesError,
+    addPatchNote,
+    updatePatchNote,
+    savePersonalNote: savePatchPersonalNote,
+    deletePatchNote,
+  } = usePatchNotes(canSyncCloud);
   const {
     codes: redeemCodes,
     error: redeemCodesError,
@@ -867,6 +880,7 @@ export default function HomePage() {
   const showTimeline = activeTab === 'all' || activeTab === 'timeline';
   const showPlanner = activeTab === 'all' || activeTab === 'planner';
   const showMeta = activeTab === 'all' || activeTab === 'meta';
+  const showUpdates = activeTab === 'all' || activeTab === 'updates';
   const showFeed = activeTab === 'all' || activeTab === 'feed';
 
   return (
@@ -1210,6 +1224,20 @@ export default function HomePage() {
                     manualProfiles.hsr?.uid ||
                     '',
                 }}
+              />
+            )}
+
+            {showUpdates && isPanelVisible('patch_notes', hiddenPanels) && (
+              <PatchNotesPanel
+                patchNotes={patchNotes}
+                loading={patchNotesLoading}
+                error={patchNotesError}
+                selectedGames={selectedGames}
+                searchQuery={searchQuery}
+                onAddPatchNote={addPatchNote}
+                onUpdatePatchNote={updatePatchNote}
+                onSavePersonalNote={savePatchPersonalNote}
+                onDeletePatchNote={deletePatchNote}
               />
             )}
 

@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   ListChecks,
   Newspaper,
+  ScrollText,
   Trophy,
 } from 'lucide-react';
 import { DashboardTab } from '@/types/event';
@@ -27,6 +28,7 @@ const MOBILE_TABS: Array<{
   { id: 'timeline', label: 'Timeline', icon: CalendarRange },
   { id: 'planner', label: 'Planner', icon: Gift },
   { id: 'meta', label: 'Meta', icon: Trophy },
+  { id: 'updates', label: 'Update', icon: ScrollText },
   { id: 'feed', label: 'Berita', icon: Newspaper },
 ];
 
@@ -42,7 +44,7 @@ export function MobileBottomNav({
       className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800/90 bg-[#0b0f17]/95 backdrop-blur-md md:hidden"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
-      <div className="mx-auto grid max-w-lg grid-cols-6 px-1 py-1.5">
+      <div className="mx-auto grid max-w-lg grid-cols-7 px-1 py-1.5">
         {MOBILE_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
