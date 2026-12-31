@@ -1,12 +1,20 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   CalendarDays,
   CalendarRange,
   Check,
   Crosshair,
   Download,
+  Eye,
+  EyeOff,
   GanttChart,
   List,
   StickyNote,
@@ -40,6 +48,41 @@ const ZOOM_WIDTHS = [40, 56, 84] as const;
 const ZOOM_LABELS = ['Padat', 'Normal', 'Lebar'] as const;
 const BAR_HEIGHT_PX = 38;
 const BAR_GAP_PX = 8;
+const HIDE_COMPLETED_STORAGE_KEY = 'timeline_hide_completed_v1';
+const hideCompletedListeners = new Set<() => void>();
+
+function subscribeHideCompleted(cb: () => void) {
+  hideCompletedListeners.add(cb);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === HIDE_COMPLETED_STORAGE_KEY) cb();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    hideCompletedListeners.delete(cb);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function getHideCompletedSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(HIDE_COMPLETED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function getHideCompletedServerSnapshot(): boolean {
+  return false;
+}
+
+function setHideCompletedPref(next: boolean) {
+  try {
+    window.localStorage.setItem(HIDE_COMPLETED_STORAGE_KEY, next ? '1' : '0');
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+  hideCompletedListeners.forEach((cb) => cb());
+}
 
 /**
  * Mengelompokkan event dalam satu game ke beberapa baris (lane)
@@ -77,7 +120,22 @@ export function TimelineGantt({
   const [futureDays, setFutureDays] = useState<7 | 14 | 21 | 30>(14);
   const [zoomIndex, setZoomIndex] = useState<0 | 1 | 2>(1);
   const [viewMode, setViewMode] = useState<'gantt' | 'list' | 'calendar'>('gantt');
+  const hideCompleted = useSyncExternalStore(
+    subscribeHideCompleted,
+    getHideCompletedSnapshot,
+    getHideCompletedServerSnapshot
+  );
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const completedCount = useMemo(
+    () => events.filter((e) => e.completed).length,
+    [events]
+  );
+
+  const visibleEvents = useMemo(
+    () => (hideCompleted ? events.filter((e) => !e.completed) : events),
+    [events, hideCompleted]
+  );
 
   const dayWidthPx = ZOOM_WIDTHS[zoomIndex];
   const totalDays = PAST_DAYS + futureDays;
@@ -124,8 +182,8 @@ export function TimelineGantt({
   }, [viewMode, zoomIndex]);
 
   const sortedForList = useMemo(
-    () => events.toSorted((a, b) => a.endTime - b.endTime),
-    [events]
+    () => visibleEvents.toSorted((a, b) => a.endTime - b.endTime),
+    [visibleEvents]
   );
 
   return (
@@ -195,6 +253,41 @@ export function TimelineGantt({
               Kalender
             </button>
           </div>
+
+          <button
+            id="btn-toggle-hide-completed"
+            type="button"
+            aria-pressed={hideCompleted}
+            onClick={() => setHideCompletedPref(!hideCompleted)}
+            title={
+              hideCompleted
+                ? 'Tampilkan kembali event yang sudah ditandai selesai'
+                : 'Sembunyikan event yang sudah ditandai selesai'
+            }
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              hideCompleted
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                : 'border-slate-700/80 bg-slate-900 text-slate-300 hover:border-slate-600 hover:text-white'
+            }`}
+          >
+            {hideCompleted ? (
+              <EyeOff className="h-3.5 w-3.5" />
+            ) : (
+              <Eye className="h-3.5 w-3.5" />
+            )}
+            <span>{hideCompleted ? 'Selesai disembunyikan' : 'Sembunyikan selesai'}</span>
+            {completedCount > 0 && (
+              <span
+                className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-semibold ${
+                  hideCompleted
+                    ? 'bg-emerald-500/25 text-emerald-100'
+                    : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                {completedCount}
+              </span>
+            )}
+          </button>
 
           {events.length > 0 && (
             <button
@@ -291,7 +384,7 @@ export function TimelineGantt({
 
               {visibleGameOrder.map((gameId) => {
                 const game = GAMES[gameId];
-                const gameEvents = events.filter(
+                const gameEvents = visibleEvents.filter(
                   (e) =>
                     e.gameId === gameId &&
                     e.endTime > rangeStartMs &&
@@ -389,12 +482,21 @@ export function TimelineGantt({
                   {/* Game Rows */}
                   {visibleGameOrder.map((gameId) => {
                     const game = GAMES[gameId];
-                    const gameEvents = events.filter(
+                    const gameEvents = visibleEvents.filter(
                       (e) =>
                         e.gameId === gameId &&
                         e.endTime > rangeStartMs &&
                         e.startTime < rangeEndMs
                     );
+                    const hiddenCompletedInRange = hideCompleted
+                      ? events.some(
+                          (e) =>
+                            e.completed &&
+                            e.gameId === gameId &&
+                            e.endTime > rangeStartMs &&
+                            e.startTime < rangeEndMs
+                        )
+                      : false;
                     const lanes = packIntoLanes(gameEvents);
                     const laneCount = Math.max(1, lanes.length);
                     const rowHeight =
@@ -410,7 +512,9 @@ export function TimelineGantt({
                       >
                         {lanes.length === 0 ? (
                           <div className="flex h-full items-center pl-4 text-xs italic text-slate-600">
-                            Tidak ada jadwal di rentang ini
+                            {hiddenCompletedInRange
+                              ? 'Semua jadwal di rentang ini sudah selesai (disembunyikan)'
+                              : 'Tidak ada jadwal di rentang ini'}
                           </div>
                         ) : (
                           lanes.map((lane, laneIdx) =>
@@ -515,7 +619,7 @@ export function TimelineGantt({
           </div>
         ) : viewMode === 'calendar' ? (
           <MonthlyCalendarView
-            events={events}
+            events={visibleEvents}
             now={now}
             onSelectEvent={onSelectEvent}
           />
@@ -523,9 +627,23 @@ export function TimelineGantt({
           /* Compact List View (Sangat enak di HP) */
           <div className="space-y-2.5">
             {sortedForList.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-500">
-                Tidak ada event yang cocok dengan filter saat ini.
-              </p>
+              <div className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-500">
+                <p>
+                  {hideCompleted && completedCount > 0
+                    ? `Semua event pada filter ini sudah ditandai selesai (${completedCount} disembunyikan).`
+                    : 'Tidak ada event yang cocok dengan filter saat ini.'}
+                </p>
+                {hideCompleted && completedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHideCompletedPref(false)}
+                    className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Tampilkan event selesai
+                  </button>
+                )}
+              </div>
             ) : (
               sortedForList.map((ev) => {
                 const game = GAMES[ev.gameId];
