@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Edit3,
   ExternalLink,
+  Globe,
   Plus,
   Save,
   ScrollText,
@@ -36,6 +37,13 @@ interface PatchNotesPanelProps {
   onDeletePatchNote: (noteId: string) => Promise<void>;
 }
 
+function isEmbeddableEndfieldUrl(note: PatchNote): boolean {
+  return (
+    note.gameId === 'endfield' &&
+    /^https:\/\/endfield\.gryphline\.com\//i.test(note.sourceUrl)
+  );
+}
+
 export function PatchNotesPanel({
   patchNotes,
   loading,
@@ -51,6 +59,9 @@ export function PatchNotesPanel({
     'all'
   );
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [endfieldViewMode, setEndfieldViewMode] = useState<'embed' | 'summary'>(
+    'embed'
+  );
   const [collapsedSections, setCollapsedSections] = useState<
     Record<string, boolean>
   >({});
@@ -385,21 +396,66 @@ export function PatchNotesPanel({
                 {activeNote.title}
               </h3>
 
-              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-slate-400">
-                <span>Dipublikasikan: {formatWibDateTime(activeNote.publishedAt)} WIB</span>
-                {activeNote.sourceUrl && (
-                  <a
-                    href={activeNote.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-sky-400 hover:text-sky-300 hover:underline"
-                  >
-                    Baca Artikel Resmi
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>Dipublikasikan: {formatWibDateTime(activeNote.publishedAt)} WIB</span>
+                  {activeNote.sourceUrl && (
+                    <a
+                      href={activeNote.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-sky-400 hover:text-sky-300 hover:underline"
+                    >
+                      Buka di Tab Baru
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+
+                {isEmbeddableEndfieldUrl(activeNote) && (
+                  <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setEndfieldViewMode('embed')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                        endfieldViewMode === 'embed'
+                          ? 'bg-amber-500/20 text-amber-200'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      Web Resmi (Embed)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEndfieldViewMode('summary')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                        endfieldViewMode === 'summary'
+                          ? 'bg-sky-500/20 text-sky-200'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      Mode Ringkas
+                    </button>
+                  </div>
                 )}
               </div>
 
+              {isEmbeddableEndfieldUrl(activeNote) &&
+              endfieldViewMode === 'embed' ? (
+                <div className="mt-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+                  <iframe
+                    key={activeNote.sourceUrl}
+                    src={activeNote.sourceUrl}
+                    title={activeNote.title}
+                    className="h-[75vh] min-h-[560px] w-full bg-white"
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </div>
+              ) : (
+                <>
               {/* Cover Image */}
               {activeNote.imageUrl && (
                 <div className="mt-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
@@ -517,6 +573,8 @@ export function PatchNotesPanel({
                     );
                   })}
                 </div>
+              )}
+                </>
               )}
 
               {/* Personal Note */}

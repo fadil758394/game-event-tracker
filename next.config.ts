@@ -7,7 +7,7 @@ const cspReportOnly = [
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
   "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://syndication.twitter.com https://platform.twitter.com",
-  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://platform.twitter.com https://syndication.twitter.com https://www.youtube.com https://www.youtube-nocookie.com",
+  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://platform.twitter.com https://syndication.twitter.com https://www.youtube.com https://www.youtube-nocookie.com https://endfield.gryphline.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
