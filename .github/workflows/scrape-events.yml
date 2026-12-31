@@ -43,13 +43,3 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           APP_URL: ${{ vars.APP_URL }}
         run: npm run scrape
-
-      - name: HoYoLAB Daily Check-In Safety Net (after 08:00 WIB)
-        continue-on-error: true
-        env:
-          HOYOLAB_COOKIE: ${{ secrets.HOYOLAB_COOKIE }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          APP_URL: ${{ vars.APP_URL }}
-        run: npm run checkin -- --after-wib-hour=8
