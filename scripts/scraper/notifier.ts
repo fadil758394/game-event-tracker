@@ -78,7 +78,7 @@ export async function fetchUrgentEvents(
   const urgent: UrgentEvent[] = [];
   snapshot.forEach((docSnap) => {
     const data = docSnap.data();
-    if (data.completed === true || data.isHidden === true) return;
+    if (data.completed === true || data.isHidden === true || data.category === 'banner') return;
     const gameId = data.gameId as GameId;
     if (!GAME_LABELS[gameId]) return;
 

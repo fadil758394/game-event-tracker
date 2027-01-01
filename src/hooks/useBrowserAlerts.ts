@@ -283,10 +283,10 @@ export function useBrowserAlerts({
       }
     }
 
-    // 2. Cek Event kritis belum selesai
+    // 2. Cek Event kritis belum selesai (non-banner)
     const eventLeadMs = prefs.eventLeadHours * 60 * 60_000;
     for (const ev of events) {
-      if (ev.completed || ev.isHidden) continue;
+      if (ev.completed || ev.isHidden || ev.category === 'banner') continue;
       if (!selectedGames.includes(ev.gameId)) continue;
       const remainingMs = ev.endTime - now;
       if (remainingMs > 0 && remainingMs <= eventLeadMs) {

@@ -30,6 +30,7 @@ export function PriorityPanel({
 }: PriorityPanelProps) {
   const urgentEvents = events
     .filter((ev) => {
+      if (ev.category === 'banner') return false;
       const remaining = ev.endTime - now;
       return !ev.completed && remaining > 0 && remaining <= PRIORITY_WINDOW_MS;
     })
@@ -53,7 +54,7 @@ export function PriorityPanel({
               Prioritas / Mepet
             </h2>
             <p className="text-xs text-slate-400">
-              Event belum selesai dengan sisa waktu kurang dari 3 hari (WIB)
+              Event belum selesai (non-banner) dengan sisa waktu kurang dari 3 hari (WIB)
             </p>
           </div>
         </div>

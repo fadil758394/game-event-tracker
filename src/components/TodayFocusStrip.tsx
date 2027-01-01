@@ -108,11 +108,12 @@ export function TodayFocusStrip({
   }).length;
   const allDailyDone = dailyTasks.length > 0 && dailyDone >= dailyTasks.length;
 
-  // 3. Event mendesak (< 24 jam & < 3 hari)
+  // 3. Event mendesak (< 24 jam & < 3 hari), tidak termasuk banner gacha
   const urgentEvents = events
     .filter(
       (ev) =>
         selectedGames.includes(ev.gameId) &&
+        ev.category !== 'banner' &&
         !ev.completed &&
         ev.endTime > now &&
         ev.endTime - now <= 3 * DAY_MS
