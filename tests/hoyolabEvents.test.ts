@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  extractDurationFromHoYoContent,
   isDuplicateEvent,
   mergeEventsWithoutOverlap,
 } from '../scripts/scraper/sources/hoyolabEvents';
@@ -100,4 +101,23 @@ test('mergeEventsWithoutOverlap: keeps primary event, fills missing imageUrl, an
   );
   assert.equal(merged[1].id, 'genshin_event-wish-angels-reverie');
   assert.equal(merged[1].category, 'banner');
+});
+
+test('extractDurationFromHoYoContent: parses explicit Phase 2 Event Wish range', () => {
+  const html =
+    '<p>Event Wish Duration &lt;t class="t_lc"&gt;2027/01/05 18:00&lt;/t&gt; — &lt;t class="t_lc"&gt;2027/01/26 14:59&lt;/t&gt;</p>';
+  const duration = extractDurationFromHoYoContent(html);
+  assert.ok(duration);
+  assert.equal(duration.startTime, Date.parse('2027/01/05 18:00 GMT+0800'));
+  assert.equal(duration.endTime, Date.parse('2027/01/26 14:59 GMT+0800'));
+});
+
+test('extractDurationFromHoYoContent: parses After Version update Phase 1 range with versionUpdateStartMs', () => {
+  const html =
+    '<p>After the Version 7.3 update — &lt;t class="t_lc"&gt;2027/01/05 17:59&lt;/t&gt;</p>';
+  const versionStart = Date.parse('2026/12/16 11:00 GMT+0800');
+  const duration = extractDurationFromHoYoContent(html, versionStart);
+  assert.ok(duration);
+  assert.equal(duration.startTime, versionStart);
+  assert.equal(duration.endTime, Date.parse('2027/01/05 17:59 GMT+0800'));
 });

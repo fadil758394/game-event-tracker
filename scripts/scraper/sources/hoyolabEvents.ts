@@ -13,11 +13,15 @@ const HOYOLAB_CONFIG = {
   genshin: {
     annListUrl:
       'https://sg-hk4e-api.hoyoverse.com/common/hk4e_global/announcement/api/getAnnList?game=hk4e&game_biz=hk4e_global&lang=en&bundle_id=hk4e_global&platform=pc&region=os_asia&level=55&uid=800000000',
+    annContentUrl:
+      'https://sg-hk4e-api.hoyoverse.com/common/hk4e_global/announcement/api/getAnnContent?game=hk4e&game_biz=hk4e_global&lang=en&bundle_id=hk4e_global&platform=pc&region=os_asia&level=55&uid=800000000',
     fallbackSourceUrl: 'https://www.hoyolab.com/circles/2/27/official',
   },
   hsr: {
     annListUrl:
       'https://sg-hkrpg-api.hoyoverse.com/common/hkrpg_global/announcement/api/getAnnList?game=hkrpg&game_biz=hkrpg_global&lang=en&bundle_id=hkrpg_global&platform=pc&region=prod_official_asia&level=70&uid=800000000',
+    annContentUrl:
+      'https://sg-hkrpg-api.hoyoverse.com/common/hkrpg_global/announcement/api/getAnnContent?game=hkrpg&game_biz=hkrpg_global&lang=en&bundle_id=hkrpg_global&platform=pc&region=prod_official_asia&level=70&uid=800000000',
     fallbackSourceUrl: 'https://www.hoyolab.com/circles/6/39/official',
   },
 } as const;
@@ -235,24 +239,126 @@ export function mergeEventsWithoutOverlap(
   return merged;
 }
 
+interface HoYoAnnContentItem {
+  ann_id?: number;
+  title?: string;
+  content?: string;
+}
+
+interface HoYoAnnContentResponse {
+  retcode?: number;
+  data?: {
+    list?: HoYoAnnContentItem[];
+    pic_list?: HoYoAnnContentItem[];
+  };
+}
+
 function cleanHoYoTitle(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
+}
+
+function stripHtmlAndDecode(html: string): string {
+  return html
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&mdash;/gi, '—')
+    .replace(/&ndash;/gi, '–')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Mengekstrak durasi asli event/banner dari konten HTML pengumuman HoYoLAB (`getAnnContent`),
+ * karena `start_time` di `getAnnList` sering berupa waktu publikasi notice (bukan jadwal banner).
+ */
+export function extractDurationFromHoYoContent(
+  htmlContent: string,
+  versionUpdateStartMs?: number | null
+): { startTime: number; endTime: number } | null {
+  if (!htmlContent) return null;
+  const text = stripHtmlAndDecode(htmlContent);
+
+  // Pola 1: Dua tanggal eksplisit berpasangan (mis. "2027/01/05 18:00 — 2027/01/26 14:59")
+  const explicitRangeRegex =
+    /(\d{4}[/-]\d{2}[/-]\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?)\s*(?:—|–|-|~|\bto\b)\s*(\d{4}[/-]\d{2}[/-]\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?)/i;
+  const explicitMatch = text.match(explicitRangeRegex);
+  if (explicitMatch) {
+    const startTime = parseAsiaDate(explicitMatch[1], 'start');
+    const endTime = parseAsiaDate(explicitMatch[2], 'end');
+    if (startTime && endTime && endTime > startTime) {
+      return { startTime, endTime };
+    }
+  }
+
+  // Pola 2: "After the Version X.Y update — 2027/01/05 17:59"
+  const afterUpdateRegex =
+    /after\s+the\s+version\s+[\d.]+\s+update\s*(?:—|–|-|~|\bto\b)\s*(\d{4}[/-]\d{2}[/-]\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?)/i;
+  const afterUpdateMatch = text.match(afterUpdateRegex);
+  if (afterUpdateMatch) {
+    const endTime = parseAsiaDate(afterUpdateMatch[1], 'end');
+    if (endTime) {
+      // Gunakan waktu rilis patch dari Update Details jika tersedia & valid;
+      // jika tidak, fallback ke 21 hari sebelum endTime (durasi standar Phase 1)
+      const startTime =
+        versionUpdateStartMs && versionUpdateStartMs < endTime
+          ? versionUpdateStartMs
+          : endTime - 21 * DAY_MS;
+      if (endTime > startTime) {
+        return { startTime, endTime };
+      }
+    }
+  }
+
+  return null;
 }
 
 export async function scrapeHoYoLabEvents(
   gameId: 'genshin' | 'hsr'
 ): Promise<ScrapedEvent[]> {
   const cfg = HOYOLAB_CONFIG[gameId];
-  const res = await fetchWithTimeout(cfg.annListUrl);
-  if (!res.ok) {
-    throw new Error(`HoYoLAB getAnnList HTTP ${res.status} (${gameId})`);
+  const [listRes, contentRes] = await Promise.allSettled([
+    fetchWithTimeout(cfg.annListUrl),
+    fetchWithTimeout(cfg.annContentUrl),
+  ]);
+
+  if (listRes.status === 'rejected' || !listRes.value.ok) {
+    const detail =
+      listRes.status === 'rejected'
+        ? String(listRes.reason)
+        : `HTTP ${listRes.value.status}`;
+    throw new Error(`HoYoLAB getAnnList gagal (${gameId}): ${detail}`);
   }
 
-  const json = (await res.json()) as HoYoAnnListResponse;
+  const json = (await listRes.value.json()) as HoYoAnnListResponse;
   if (json.retcode !== 0 || !json.data) {
     throw new Error(
       `HoYoLAB getAnnList error (${gameId}): ${json.retcode ?? 'unknown'} - ${json.message ?? ''}`
     );
+  }
+
+  // Peta ann_id -> HTML content untuk parsing durasi asli event/banner
+  const contentByAnnId = new Map<number, string>();
+  if (contentRes.status === 'fulfilled' && contentRes.value.ok) {
+    try {
+      const contentJson = (await contentRes.value.json()) as HoYoAnnContentResponse;
+      if (contentJson.retcode === 0 && contentJson.data) {
+        for (const c of contentJson.data.list ?? []) {
+          if (typeof c.ann_id === 'number' && typeof c.content === 'string') {
+            contentByAnnId.set(c.ann_id, c.content);
+          }
+        }
+        for (const c of contentJson.data.pic_list ?? []) {
+          if (typeof c.ann_id === 'number' && typeof c.content === 'string') {
+            contentByAnnId.set(c.ann_id, c.content);
+          }
+        }
+      }
+    } catch {
+      // Abaikan jika getAnnContent gagal di-parse; tetap fallback ke getAnnList
+    }
   }
 
   const rawItems: Array<{ item: HoYoAnnItem; groupLabel: string }> = [];
@@ -273,6 +379,22 @@ export async function scrapeHoYoLabEvents(
     }
   }
 
+  // Deteksi waktu rilis versi terbaru dari pengumuman "Version X.Y ... Update Details"
+  // (dipakai untuk banner/event yang bertuliskan "After the Version X.Y update")
+  let versionUpdateStartMs: number | null = null;
+  for (const { item } of rawItems) {
+    const t = item.title ?? '';
+    if (/version\s+[\d.]+.*update\s+details/i.test(t) && item.start_time) {
+      const parsed = parseAsiaDate(item.start_time, 'start');
+      if (parsed) {
+        // Pengumuman Update Details biasanya muncul saat maintenance mulai;
+        // server live ~4 jam setelahnya (11:00 UTC+8 / 10:00 WIB).
+        versionUpdateStartMs = parsed + 4 * 60 * 60 * 1000;
+        break;
+      }
+    }
+  }
+
   const events: ScrapedEvent[] = [];
   const seenIds = new Set<string>();
 
@@ -281,8 +403,21 @@ export async function scrapeHoYoLabEvents(
     if (!title) continue;
     if (NOISE_TITLE_REGEX.test(title)) continue;
 
-    const startTime = item.start_time ? parseAsiaDate(item.start_time, 'start') : null;
-    const endTime = item.end_time ? parseAsiaDate(item.end_time, 'end') : null;
+    const htmlContent =
+      typeof item.ann_id === 'number' ? contentByAnnId.get(item.ann_id) : undefined;
+    const contentDuration = htmlContent
+      ? extractDurationFromHoYoContent(htmlContent, versionUpdateStartMs)
+      : null;
+
+    const itemStartTime = item.start_time ? parseAsiaDate(item.start_time, 'start') : null;
+    const itemEndTime = item.end_time ? parseAsiaDate(item.end_time, 'end') : null;
+
+    const startTime = contentDuration?.startTime ?? itemStartTime;
+    const endTime =
+      contentDuration?.endTime &&
+      (!itemEndTime || contentDuration.endTime <= itemEndTime + 2 * DAY_MS)
+        ? contentDuration.endTime
+        : (itemEndTime ?? contentDuration?.endTime ?? null);
     if (!startTime || !endTime || endTime <= startTime) continue;
 
     // Abaikan pengumuman permanen / sangat panjang (> 180 hari)

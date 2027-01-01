@@ -6,6 +6,7 @@ const ALLOWED_HOSTS = new Set([
   'web-static.hg-cdn.com',
   'silverpalacetracker.com',
   'upload-os-bbs.hoyolab.com',
+  'sdk.hoyoverse.com',
   's.elementagames.com',
 ]);
 
