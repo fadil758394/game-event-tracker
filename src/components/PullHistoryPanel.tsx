@@ -4,6 +4,8 @@ import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   FileUp,
   Pencil,
@@ -177,6 +179,7 @@ export function PullHistoryPanel({
   onImportEntries,
   onDeleteEntry,
 }: PullHistoryPanelProps) {
+  const [expanded, setExpanded] = useState(false);
   const [activeGame, setActiveGame] = useState<GameId>(
     selectedGames[0] ?? 'genshin'
   );
@@ -596,64 +599,90 @@ export function PullHistoryPanel({
       aria-labelledby="pull-history-heading"
       className="rounded-2xl border border-slate-800/80 bg-[#11151f] p-4 sm:p-5"
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-yellow-500/15 text-yellow-300">
+      <div
+        className={`${expanded ? 'mb-4 ' : ''}flex flex-wrap items-center justify-between gap-3`}
+      >
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex flex-1 items-center gap-2.5 text-left"
+        >
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-yellow-500/15 text-yellow-300">
             <Star className="h-4 w-4" />
           </div>
-          <div>
-            <h2
-              id="pull-history-heading"
-              className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
-            >
-              5-Star Pull History &amp; Pity Tracker
-            </h2>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="pull-history-heading"
+                className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
+              >
+                5-Star Pull History &amp; Pity Tracker
+              </h2>
+              {entries.length > 0 && (
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                  {entries.length} Pull
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-400">
               Terpisah per game &amp; banner (Karakter, Weapon/LC, Standard) — sync HSR, import Excel/JSON/CSV
             </p>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            id="btn-sync-hsr-warp"
-            type="button"
-            onClick={openHsrSync}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/25"
-          >
-            {hsrSyncOpen ? (
-              <X className="h-3.5 w-3.5" />
+          <span className="ml-auto rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
+            {expanded ? (
+              <ChevronUp className="h-4 w-4" />
             ) : (
-              <Sparkles className="h-3.5 w-3.5" />
+              <ChevronDown className="h-4 w-4" />
             )}
-            <span>{hsrSyncOpen ? 'Tutup Sync HSR' : 'Sync HSR Warp'}</span>
-          </button>
+          </span>
+        </button>
 
-          <button
-            id="btn-import-pull-history"
-            type="button"
-            onClick={openImport}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20"
-          >
-            {importOpen ? (
-              <X className="h-3.5 w-3.5" />
-            ) : (
-              <Upload className="h-3.5 w-3.5" />
-            )}
-            <span>{importOpen ? 'Tutup Import' : 'Import Excel/JSON/CSV'}</span>
-          </button>
+        {expanded && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              id="btn-sync-hsr-warp"
+              type="button"
+              onClick={openHsrSync}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/25"
+            >
+              {hsrSyncOpen ? (
+                <X className="h-3.5 w-3.5" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              <span>{hsrSyncOpen ? 'Tutup Sync HSR' : 'Sync HSR Warp'}</span>
+            </button>
 
-          <button
-            id="btn-add-pull-history"
-            type="button"
-            onClick={() => (formOpen ? setFormOpen(false) : openForm())}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-yellow-500/20 px-3 py-1.5 text-xs font-semibold text-yellow-200 ring-1 ring-yellow-400/35 transition hover:bg-yellow-500/30"
-          >
-            {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            <span>{formOpen ? 'Tutup Form' : 'Catat Pull B5'}</span>
-          </button>
-        </div>
+            <button
+              id="btn-import-pull-history"
+              type="button"
+              onClick={openImport}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20"
+            >
+              {importOpen ? (
+                <X className="h-3.5 w-3.5" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              <span>{importOpen ? 'Tutup Import' : 'Import Excel/JSON/CSV'}</span>
+            </button>
+
+            <button
+              id="btn-add-pull-history"
+              type="button"
+              onClick={() => (formOpen ? setFormOpen(false) : openForm())}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-yellow-500/20 px-3 py-1.5 text-xs font-semibold text-yellow-200 ring-1 ring-yellow-400/35 transition hover:bg-yellow-500/30"
+            >
+              {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              <span>{formOpen ? 'Tutup Form' : 'Catat Pull B5'}</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {expanded && (
+        <>
 
       {/* Tab per Game (Genshin, HSR, Endfield, Silver Palace) */}
       <div
@@ -1522,6 +1551,8 @@ export function PullHistoryPanel({
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </section>
   );

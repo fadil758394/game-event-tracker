@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import {
   BarChart3,
+  ChevronDown,
+  ChevronUp,
   Dices,
   Flame,
   Infinity as InfinityIcon,
@@ -156,6 +158,7 @@ export function GachaSimulatorPanel({
   metaGuides,
   itemIconMap,
 }: GachaSimulatorPanelProps) {
+  const [expanded, setExpanded] = useState(false);
   const initialGame: GameId = selectedGames[0] ?? 'hsr';
   const [activeGame, setActiveGame] = useState<GameId>(initialGame);
   const [bannerType, setBannerType] = useState<SimBannerType>('character');
@@ -358,12 +361,19 @@ export function GachaSimulatorPanel({
       className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 shadow-lg shadow-black/20 sm:p-5"
     >
       {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
+      <div
+        className={`flex flex-col gap-3 ${expanded ? 'border-b border-slate-800/80 pb-4 ' : ''}sm:flex-row sm:items-center sm:justify-between`}
+      >
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex flex-1 items-start gap-3 text-left"
+        >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/35 bg-amber-500/15 text-amber-300">
             <Dices className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-bold text-slate-100 sm:text-lg">
                 Gacha Pull Simulator
@@ -376,27 +386,39 @@ export function GachaSimulatorPanel({
               Simulasi pull 1×/10× dengan soft pity asli & kalkulator peluang Monte Carlo—aman, tidak mengubah data Firestore.
             </p>
           </div>
-        </div>
+          <span className="ml-auto self-center rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
+            {expanded ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </span>
+        </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSyncFromAccount}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Tarik Pity & Tabungan Asli
-          </button>
-          <button
-            type="button"
-            onClick={handleResetSession}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-700/80"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset
-          </button>
-        </div>
+        {expanded && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSyncFromAccount}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Tarik Pity & Tabungan Asli
+            </button>
+            <button
+              type="button"
+              onClick={handleResetSession}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-700/80"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </button>
+          </div>
+        )}
       </div>
+
+      {expanded && (
+        <>
 
       {/* Game & Banner & Mode Bar */}
       <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1038,6 +1060,8 @@ export function GachaSimulatorPanel({
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </section>
   );

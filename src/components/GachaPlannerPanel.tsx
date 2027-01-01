@@ -4,6 +4,8 @@ import { FormEvent, useMemo, useState } from 'react';
 import {
   Calculator,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Pencil,
   Plus,
   Sparkles,
@@ -46,6 +48,7 @@ export function GachaPlannerPanel({
   onUpdatePlan,
   onDeletePlan,
 }: GachaPlannerPanelProps) {
+  const [expanded, setExpanded] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -181,34 +184,60 @@ export function GachaPlannerPanel({
       aria-labelledby="gacha-planner-heading"
       className="rounded-2xl border border-slate-800/80 bg-[#11151f] p-4 sm:p-5"
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-500/15 text-purple-300">
+      <div
+        className={`${expanded ? 'mb-4 ' : ''}flex flex-wrap items-center justify-between gap-3`}
+      >
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex flex-1 items-center gap-2.5 text-left"
+        >
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-500/15 text-purple-300">
             <Calculator className="h-4 w-4" />
           </div>
-          <div>
-            <h2
-              id="gacha-planner-heading"
-              className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
-            >
-              Gacha Savings Planner
-            </h2>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="gacha-planner-heading"
+                className="text-sm font-bold tracking-tight text-slate-100 sm:text-base"
+              >
+                Gacha Savings Planner
+              </h2>
+              {visiblePlans.length > 0 && (
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                  {visiblePlans.length} Target
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-400">
               Estimasi tabungan pull sampai banner target (daily + endgame + event aktif)
             </p>
           </div>
-        </div>
-
-        <button
-          id="btn-add-gacha-plan"
-          type="button"
-          onClick={() => (formOpen ? setFormOpen(false) : openNewForm())}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-purple-500/20 px-3 py-1.5 text-xs font-semibold text-purple-200 ring-1 ring-purple-400/35 transition hover:bg-purple-500/30"
-        >
-          {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          <span>{formOpen ? 'Tutup Form' : 'Tambah Target'}</span>
+          <span className="ml-auto rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
+            {expanded ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </span>
         </button>
+
+        {expanded && (
+          <button
+            id="btn-add-gacha-plan"
+            type="button"
+            onClick={() => (formOpen ? setFormOpen(false) : openNewForm())}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-purple-500/20 px-3 py-1.5 text-xs font-semibold text-purple-200 ring-1 ring-purple-400/35 transition hover:bg-purple-500/30"
+          >
+            {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+            <span>{formOpen ? 'Tutup Form' : 'Tambah Target'}</span>
+          </button>
+        )}
       </div>
+
+      {expanded && (
+        <>
 
       {error && (
         <div
@@ -636,6 +665,8 @@ export function GachaPlannerPanel({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </section>
   );

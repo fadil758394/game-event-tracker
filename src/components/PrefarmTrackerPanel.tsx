@@ -102,6 +102,7 @@ export function PrefarmTrackerPanel({
   onRefreshPlanMaterials,
   onDeletePlan,
 }: PrefarmTrackerPanelProps) {
+  const [expanded, setExpanded] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [inputMode, setInputMode] = useState<'catalog' | 'manual'>('catalog');
   const [gameId, setGameId] = useState<GameId>(selectedGames[0] ?? 'genshin');
@@ -337,12 +338,19 @@ export function PrefarmTrackerPanel({
       aria-labelledby="prefarm-heading"
       className="rounded-2xl border border-slate-800/80 bg-[#11151f] p-4 sm:p-5"
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
+      <div
+        className={`${expanded ? 'mb-4 ' : ''}flex flex-wrap items-center justify-between gap-3`}
+      >
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex flex-1 items-center gap-2.5 text-left"
+        >
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
             <Hammer className="h-4 w-4" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2
                 id="prefarm-heading"
@@ -361,22 +369,34 @@ export function PrefarmTrackerPanel({
               Database material lengkap (Project Amber, Project Yatta, EndfieldTools &amp; Wiki) + auto-update harian
             </p>
           </div>
-        </div>
-
-        <button
-          id="btn-add-prefarm"
-          type="button"
-          onClick={() => setFormOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/35 transition hover:bg-emerald-500/30"
-        >
-          {formOpen ? (
-            <X className="h-3.5 w-3.5" />
-          ) : (
-            <Plus className="h-3.5 w-3.5" />
-          )}
-          <span>{formOpen ? 'Tutup Form' : 'Tambah Pre-Farm'}</span>
+          <span className="ml-auto rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
+            {expanded ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </span>
         </button>
+
+        {expanded && (
+          <button
+            id="btn-add-prefarm"
+            type="button"
+            onClick={() => setFormOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/35 transition hover:bg-emerald-500/30"
+          >
+            {formOpen ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <Plus className="h-3.5 w-3.5" />
+            )}
+            <span>{formOpen ? 'Tutup Form' : 'Tambah Pre-Farm'}</span>
+          </button>
+        )}
       </div>
+
+      {expanded && (
+        <>
 
       {error && (
         <div
@@ -1131,6 +1151,8 @@ export function PrefarmTrackerPanel({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </section>
   );
