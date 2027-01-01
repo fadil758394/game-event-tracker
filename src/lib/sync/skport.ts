@@ -5,6 +5,7 @@ import {
   GameProfileData,
   GameProfileStat,
 } from '@/types/event';
+import { HoYoCheckInResult } from './hoyoAutomation';
 
 const SKPORT_APP_CODE = '6eb76d4e13aa36e6';
 const USER_AGENT =
@@ -144,10 +145,11 @@ function createV2SignedHeaders(
 }
 
 async function authenticateSkport(
-  accountToken: string
+  accountToken: string,
+  fetchImpl: typeof fetch = fetch
 ): Promise<{ cred: string; salt: string }> {
   // 1. OAuth grant -> code
-  const grantRes = await fetch('https://as.gryphline.com/user/oauth2/v2/grant', {
+  const grantRes = await fetchImpl('https://as.gryphline.com/user/oauth2/v2/grant', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -180,7 +182,7 @@ async function authenticateSkport(
   }
 
   // 2. Generate cred
-  const credRes = await fetch(
+  const credRes = await fetchImpl(
     'https://zonai.skport.com/web/v1/user/auth/generate_cred_by_code',
     {
       method: 'POST',
@@ -212,7 +214,7 @@ async function authenticateSkport(
   }
 
   // 3. Refresh -> salt
-  const refreshRes = await fetch('https://zonai.skport.com/web/v1/auth/refresh', {
+  const refreshRes = await fetchImpl('https://zonai.skport.com/web/v1/auth/refresh', {
     headers: {
       'User-Agent': USER_AGENT,
       Origin: 'https://game.skport.com',
@@ -243,7 +245,8 @@ async function authenticateSkport(
 async function resolveEndfieldRole(
   cred: string,
   salt: string,
-  overrideGameRole?: string
+  overrideGameRole?: string,
+  fetchImpl: typeof fetch = fetch
 ): Promise<{
   roleId: string;
   serverId: string;
@@ -259,7 +262,7 @@ async function resolveEndfieldRole(
   }
 
   const path = '/api/v1/game/player/binding';
-  const res = await fetch(`https://zonai.skport.com${path}`, {
+  const res = await fetchImpl(`https://zonai.skport.com${path}`, {
     headers: createV2SignedHeaders(path, '', cred, salt),
     signal: AbortSignal.timeout(10000),
   });
@@ -570,6 +573,193 @@ export async function fetchEndfieldProfile(
       stats: [],
       characters: [],
       fetchedAt: nowMs,
+    };
+  }
+}
+
+export interface SkportAttendanceEnvelope {
+  code?: number;
+  message?: string;
+  data?: {
+    hasToday?: boolean;
+    awardIds?: Array<{ id?: string; type?: number }>;
+    resourceInfoMap?: Record<string, { name?: string; count?: number }>;
+  };
+}
+
+export function interpretEndfieldAttendanceResponse(
+  envelope: SkportAttendanceEnvelope
+): HoYoCheckInResult {
+  const label = 'Arknights: Endfield';
+  const code = envelope.code;
+  const msg = (envelope.message || '').trim();
+  const lowerMsg = msg.toLowerCase();
+
+  if (code === 0) {
+    const awards = Array.isArray(envelope.data?.awardIds)
+      ? envelope.data.awardIds
+          .map((entry) => {
+            const info = entry.id ? envelope.data?.resourceInfoMap?.[entry.id] : undefined;
+            if (!info?.name) return null;
+            return info.count ? `${info.name} x${info.count}` : info.name;
+          })
+          .filter((v): v is string => Boolean(v))
+      : [];
+
+    return {
+      gameId: 'endfield',
+      gameLabel: label,
+      status: 'claimed',
+      message:
+        awards.length > 0
+          ? `Berhasil klaim Daily Check-In hari ini! (${awards.join(', ')})`
+          : 'Berhasil klaim Daily Check-In hari ini!',
+      retcode: code,
+    };
+  }
+
+  if (
+    code === 10001 ||
+    lowerMsg.includes('already') ||
+    lowerMsg.includes('checked') ||
+    lowerMsg.includes('signed') ||
+    lowerMsg.includes('repeat') ||
+    lowerMsg.includes('duplicate')
+  ) {
+    return {
+      gameId: 'endfield',
+      gameLabel: label,
+      status: 'already_claimed',
+      message: 'Daily Check-In hari ini sudah pernah diklaim.',
+      retcode: code,
+    };
+  }
+
+  if (
+    code === 10000 ||
+    code === 10002 ||
+    lowerMsg.includes('cred') ||
+    lowerMsg.includes('token') ||
+    lowerMsg.includes('login') ||
+    lowerMsg.includes('auth') ||
+    lowerMsg.includes('expired')
+  ) {
+    return {
+      gameId: 'endfield',
+      gameLabel: label,
+      status: 'auth_error',
+      message: 'Token SKPORT kedaluwarsa atau tidak valid. Perbarui SKPORT_ACCOUNT_TOKEN.',
+      retcode: code,
+    };
+  }
+
+  return {
+    gameId: 'endfield',
+    gameLabel: label,
+    status: 'error',
+    message: `Gagal check-in SKPORT (${code ?? 'unknown'}): ${msg || 'Respons tidak dikenal.'}`,
+    retcode: code,
+  };
+}
+
+/**
+ * Menjalankan Daily Check-In (attendance) Arknights: Endfield via SKPORT API.
+ * Jika `credentials` diberikan (mode BYOK non-owner), hanya kredensial tersebut yang dipakai
+ * dan TIDAK pernah fallback ke env server.
+ */
+export async function claimEndfieldDailyCheckIn(
+  credentials?: SkportCredentials,
+  fetchImpl: typeof fetch = fetch
+): Promise<HoYoCheckInResult> {
+  const label = 'Arknights: Endfield';
+  const rawToken =
+    credentials !== undefined
+      ? credentials.accountToken?.trim()
+      : process.env.SKPORT_ACCOUNT_TOKEN?.trim();
+  const overrideGameRole =
+    credentials !== undefined
+      ? credentials.gameRole?.trim()
+      : process.env.SKPORT_GAME_ROLE?.trim();
+
+  if (!rawToken) {
+    return {
+      gameId: 'endfield',
+      gameLabel: label,
+      status: 'unconfigured',
+      message: 'SKPORT_ACCOUNT_TOKEN belum dikonfigurasi.',
+    };
+  }
+
+  try {
+    const accountToken = normalizeAccountToken(rawToken);
+    const { cred, salt } = await authenticateSkport(accountToken, fetchImpl);
+    const role = await resolveEndfieldRole(cred, salt, overrideGameRole, fetchImpl);
+    const gameRoleHeader = `3_${role.roleId}_${role.serverId}`;
+    const attendancePath = '/web/v1/game/endfield/attendance';
+    const attendanceUrl = `https://zonai.skport.com${attendancePath}`;
+
+    // 1. Cek status hari ini terlebih dahulu agar idempotent
+    const statusRes = await fetchImpl(attendanceUrl, {
+      method: 'GET',
+      headers: createV2SignedHeaders(attendancePath, '', cred, salt, {
+        'sk-game-role': gameRoleHeader,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (statusRes.ok) {
+      const statusJson = (await statusRes.json()) as SkportAttendanceEnvelope;
+      if (statusJson.code === 0 && statusJson.data?.hasToday === true) {
+        return {
+          gameId: 'endfield',
+          gameLabel: label,
+          status: 'already_claimed',
+          message: 'Daily Check-In hari ini sudah pernah diklaim.',
+          retcode: 0,
+        };
+      }
+    }
+
+    // 2. Klaim attendance hari ini
+    const postBody = '{}';
+    const claimRes = await fetchImpl(attendanceUrl, {
+      method: 'POST',
+      headers: createV2SignedHeaders(attendancePath, postBody, cred, salt, {
+        'sk-game-role': gameRoleHeader,
+      }),
+      body: postBody,
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!claimRes.ok) {
+      const isAuthHttp = claimRes.status === 401 || claimRes.status === 403;
+      return {
+        gameId: 'endfield',
+        gameLabel: label,
+        status: isAuthHttp ? 'auth_error' : 'error',
+        message: isAuthHttp
+          ? `Token SKPORT tidak valid atau kedaluwarsa (HTTP ${claimRes.status}).`
+          : `SKPORT attendance HTTP ${claimRes.status}`,
+      };
+    }
+
+    const claimJson = (await claimRes.json()) as SkportAttendanceEnvelope;
+    return interpretEndfieldAttendanceResponse(claimJson);
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Gagal menghubungi server SKPORT.';
+    const lower = message.toLowerCase();
+    const isAuthErr =
+      lower.includes('account_token') ||
+      lower.includes('grant gagal') ||
+      lower.includes('cred kosong') ||
+      lower.includes('http 401') ||
+      lower.includes('http 403');
+    return {
+      gameId: 'endfield',
+      gameLabel: label,
+      status: isAuthErr ? 'auth_error' : 'error',
+      message,
     };
   }
 }

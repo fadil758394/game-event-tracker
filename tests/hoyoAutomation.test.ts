@@ -118,3 +118,109 @@ test('hoyoAutomation: claimAllHoYoDailyCheckIn and redeemHoYoCodesBatch run clea
   assert.equal(redeemResults[1].status, 'claimed');
   assert.equal(redeemResults[2].status, 'unsupported');
 });
+
+import {
+  claimEndfieldDailyCheckIn,
+  interpretEndfieldAttendanceResponse,
+} from '../src/lib/sync/skport';
+
+test('skport: interpretEndfieldAttendanceResponse handles claimed, already_claimed, auth_error, and error', () => {
+  const claimed = interpretEndfieldAttendanceResponse({
+    code: 0,
+    message: 'OK',
+    data: {
+      awardIds: [{ id: 'item_1', type: 1 }],
+      resourceInfoMap: { item_1: { name: 'Origeometry', count: 100 } },
+    },
+  });
+  assert.equal(claimed.status, 'claimed');
+  assert.equal(claimed.gameId, 'endfield');
+  assert.ok(claimed.message.includes('Origeometry x100'));
+
+  assert.equal(
+    interpretEndfieldAttendanceResponse({ code: 10001, message: 'Already checked in' }).status,
+    'already_claimed'
+  );
+  assert.equal(
+    interpretEndfieldAttendanceResponse({ code: 10002, message: 'Invalid cred' }).status,
+    'auth_error'
+  );
+  assert.equal(
+    interpretEndfieldAttendanceResponse({ code: 50000, message: 'Server busy' }).status,
+    'error'
+  );
+});
+
+test('skport: claimEndfieldDailyCheckIn claims attendance or detects already_claimed via mocked fetch', async () => {
+  let hasToday = false;
+  const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+    if (url.includes('/user/oauth2/v2/grant')) {
+      return new Response(JSON.stringify({ status: 0, data: { code: 'oauth_code' } }), {
+        status: 200,
+      });
+    }
+    if (url.includes('/web/v1/user/auth/generate_cred_by_code')) {
+      return new Response(
+        JSON.stringify({ code: 0, data: { cred: 'sk_cred', token: 'sk_salt' } }),
+        { status: 200 }
+      );
+    }
+    if (url.includes('/web/v1/auth/refresh')) {
+      return new Response(JSON.stringify({ code: 0, data: { token: 'sk_salt_refreshed' } }), {
+        status: 200,
+      });
+    }
+    if (url.includes('/api/v1/game/player/binding')) {
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          data: {
+            list: [
+              {
+                appCode: 'endfield',
+                bindingList: [{ defaultRole: { roleId: '10001', serverId: '2' } }],
+              },
+            ],
+          },
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.includes('/web/v1/game/endfield/attendance') && method === 'GET') {
+      return new Response(JSON.stringify({ code: 0, data: { hasToday } }), { status: 200 });
+    }
+    if (url.includes('/web/v1/game/endfield/attendance') && method === 'POST') {
+      hasToday = true;
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          message: 'OK',
+          data: {
+            awardIds: [{ id: 'a1' }],
+            resourceInfoMap: { a1: { name: 'T-Creds', count: 5000 } },
+          },
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ code: -1 }), { status: 404 });
+  }) as typeof fetch;
+
+  const unconfigured = await claimEndfieldDailyCheckIn({ accountToken: '' }, mockFetch);
+  assert.equal(unconfigured.status, 'unconfigured');
+
+  const firstRun = await claimEndfieldDailyCheckIn(
+    { accountToken: 'valid_token' },
+    mockFetch
+  );
+  assert.equal(firstRun.status, 'claimed');
+  assert.ok(firstRun.message.includes('T-Creds x5000'));
+
+  const secondRun = await claimEndfieldDailyCheckIn(
+    { accountToken: 'valid_token' },
+    mockFetch
+  );
+  assert.equal(secondRun.status, 'already_claimed');
+});

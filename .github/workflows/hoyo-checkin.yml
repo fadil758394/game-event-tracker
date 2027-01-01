@@ -33,9 +33,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run HoYoLAB Auto Daily Check-In
+      - name: Run Auto Daily Check-In (HoYoLAB & SKPORT)
         env:
           HOYOLAB_COOKIE: ${{ secrets.HOYOLAB_COOKIE }}
+          SKPORT_ACCOUNT_TOKEN: ${{ secrets.SKPORT_ACCOUNT_TOKEN }}
+          SKPORT_GAME_ROLE: ${{ secrets.SKPORT_GAME_ROLE }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

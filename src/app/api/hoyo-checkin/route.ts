@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   HoYoAutomationCredentials,
+  HoYoCheckInResult,
   claimAllHoYoDailyCheckIn,
 } from '@/lib/sync/hoyoAutomation';
 import { verifyOwnerRequest } from '@/lib/sync/ownerAuth';
+import {
+  SkportCredentials,
+  claimEndfieldDailyCheckIn,
+} from '@/lib/sync/skport';
 import { sanitizeUserSyncCredentials } from '@/lib/sync/userCredentials';
 
 export async function POST(req: NextRequest) {
@@ -20,29 +25,62 @@ export async function POST(req: NextRequest) {
       : {};
 
   const userCreds = sanitizeUserSyncCredentials(body.userCredentials);
-  let credentials: HoYoAutomationCredentials | undefined;
+  const hasPersonalHoYo = Boolean(userCreds.hoyolabCookie);
+  const hasPersonalSkport = Boolean(userCreds.skportAccountToken);
+  const hasAnyPersonal = hasPersonalHoYo || hasPersonalSkport;
 
-  if (userCreds.hoyolabCookie) {
-    credentials = {
-      cookie: userCreds.hoyolabCookie,
-      genshinUid: userCreds.genshinUid,
-      hsrUid: userCreds.hsrUid,
-    };
-  } else {
+  if (!hasAnyPersonal) {
     const authResult = await verifyOwnerRequest(req);
     if (!authResult.ok) {
       return NextResponse.json(
         {
           error:
             authResult.error ||
-            'Login akun owner atau masukkan Cookie HoYoLAB pribadi terlebih dahulu.',
+            'Login akun owner atau masukkan Cookie HoYoLAB / Token SKPORT pribadi terlebih dahulu.',
         },
         { status: authResult.status }
       );
     }
+
+    const [hoyoResults, endfieldResult] = await Promise.all([
+      claimAllHoYoDailyCheckIn(),
+      claimEndfieldDailyCheckIn(),
+    ]);
+
+    return NextResponse.json(
+      {
+        checkedInAt: Date.now(),
+        results: [...hoyoResults, endfieldResult],
+      },
+      {
+        headers: {
+          'Cache-Control': 'private, no-store',
+        },
+      }
+    );
   }
 
-  const results = await claimAllHoYoDailyCheckIn(credentials);
+  const tasks: Array<Promise<HoYoCheckInResult[]>> = [];
+
+  if (hasPersonalHoYo) {
+    const hoyoCreds: HoYoAutomationCredentials = {
+      cookie: userCreds.hoyolabCookie,
+      genshinUid: userCreds.genshinUid,
+      hsrUid: userCreds.hsrUid,
+    };
+    tasks.push(claimAllHoYoDailyCheckIn(hoyoCreds));
+  }
+
+  if (hasPersonalSkport) {
+    const skportCreds: SkportCredentials = {
+      accountToken: userCreds.skportAccountToken,
+      gameRole: userCreds.skportGameRole,
+    };
+    tasks.push(claimEndfieldDailyCheckIn(skportCreds).then((r) => [r]));
+  }
+
+  const nestedResults = await Promise.all(tasks);
+  const results = nestedResults.flat();
 
   return NextResponse.json(
     {

@@ -97,16 +97,26 @@ export function RedeemCodesPanel({
     (c) => c.gameId === 'genshin' || c.gameId === 'hsr'
   );
   const usingPersonalHoYoCookie = Boolean(userCredentials?.hoyolabCookie?.trim());
+  const usingPersonalSkportToken = Boolean(
+    userCredentials?.skportAccountToken?.trim()
+  );
+  const usingPersonalCheckInCreds =
+    usingPersonalHoYoCookie || usingPersonalSkportToken;
   const canUseHoYoAuto =
     usingPersonalHoYoCookie ||
     (isFirebaseConfigured ? Boolean(canSyncCloud && user) : true);
+  const canUseDailyCheckIn =
+    usingPersonalCheckInCreds ||
+    (isFirebaseConfigured ? Boolean(canSyncCloud && user) : true);
 
-  const buildAuthHeaders = async (): Promise<Record<string, string>> => {
+  const buildAuthHeaders = async (
+    usePersonalCreds = usingPersonalHoYoCookie
+  ): Promise<Record<string, string>> => {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
     };
-    if (!usingPersonalHoYoCookie && isFirebaseConfigured && user) {
+    if (!usePersonalCreds && isFirebaseConfigured && user) {
       const idToken = await user.getIdToken();
       headers.Authorization = `Bearer ${idToken}`;
     }
@@ -174,12 +184,12 @@ export function RedeemCodesPanel({
     setAutoActionError(null);
     setCheckingIn(true);
     try {
-      const headers = await buildAuthHeaders();
+      const headers = await buildAuthHeaders(usingPersonalCheckInCreds);
       const res = await fetch('/api/hoyo-checkin', {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          userCredentials: usingPersonalHoYoCookie ? userCredentials : undefined,
+          userCredentials: usingPersonalCheckInCreds ? userCredentials : undefined,
         }),
         cache: 'no-store',
       });
@@ -188,12 +198,12 @@ export function RedeemCodesPanel({
         error?: string;
       };
       if (!res.ok) {
-        throw new Error(json.error || `Gagal Check-In HoYoLAB (HTTP ${res.status})`);
+        throw new Error(json.error || `Gagal Daily Check-In (HTTP ${res.status})`);
       }
       setCheckInResults(Array.isArray(json.results) ? json.results : []);
     } catch (err) {
       setAutoActionError(
-        err instanceof Error ? err.message : 'Gagal menjalankan Daily Check-In HoYoLAB.'
+        err instanceof Error ? err.message : 'Gagal menjalankan Daily Check-In.'
       );
     } finally {
       setCheckingIn(false);
@@ -340,20 +350,20 @@ export function RedeemCodesPanel({
                 <span>Auto-tandai saat klaim</span>
               </label>
 
-              {canUseHoYoAuto && (
+              {canUseDailyCheckIn && (
                 <button
                   type="button"
                   disabled={checkingIn}
                   onClick={handleDailyCheckIn}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
-                  title="Klaim Daily Check-In HoYoLAB (Genshin & HSR) sekarang"
+                  title="Klaim Daily Check-In (Genshin, HSR & Endfield) sekarang"
                 >
                   {checkingIn ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <CalendarCheck2 className="h-3.5 w-3.5" />
                   )}
-                  <span>Check-In HoYoLAB</span>
+                  <span>Daily Check-In</span>
                 </button>
               )}
 

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { GameId } from '@/types/event';
 
 export type HoYoAutoGameId = Extract<GameId, 'genshin' | 'hsr'>;
+export type DailyCheckInGameId = Extract<GameId, 'genshin' | 'hsr' | 'endfield'>;
 
 export interface HoYoAutomationCredentials {
   cookie?: string;
@@ -18,7 +19,7 @@ export type CheckInStatus =
   | 'error';
 
 export interface HoYoCheckInResult {
-  gameId: HoYoAutoGameId;
+  gameId: DailyCheckInGameId;
   gameLabel: string;
   status: CheckInStatus;
   message: string;

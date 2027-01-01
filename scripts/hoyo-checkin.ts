@@ -2,6 +2,7 @@ import {
   HoYoCheckInResult,
   claimAllHoYoDailyCheckIn,
 } from '../src/lib/sync/hoyoAutomation';
+import { claimEndfieldDailyCheckIn } from '../src/lib/sync/skport';
 
 function getWibHourNow(): number {
   const hourStr = new Intl.DateTimeFormat('en-US', {
@@ -67,10 +68,20 @@ async function notifyResults(results: HoYoCheckInResult[]): Promise<void> {
   const hasFailure = results.some(
     (r) => r.status === 'error' || r.status === 'auth_error' || r.status === 'captcha'
   );
-  const hasAuthError = results.some((r) => r.status === 'auth_error');
-  const authHint = hasAuthError
-    ? 'Perbarui secret `HOYOLAB_COOKIE` di GitHub Settings → Secrets and variables → Actions.'
-    : '';
+  const hasHoYoAuthError = results.some(
+    (r) => r.status === 'auth_error' && (r.gameId === 'genshin' || r.gameId === 'hsr')
+  );
+  const hasSkportAuthError = results.some(
+    (r) => r.status === 'auth_error' && r.gameId === 'endfield'
+  );
+  const hasAuthError = hasHoYoAuthError || hasSkportAuthError;
+  const expiredSecrets: string[] = [];
+  if (hasHoYoAuthError) expiredSecrets.push('`HOYOLAB_COOKIE`');
+  if (hasSkportAuthError) expiredSecrets.push('`SKPORT_ACCOUNT_TOKEN`');
+  const authHint =
+    expiredSecrets.length > 0
+      ? `Perbarui secret ${expiredSecrets.join(' & ')} di GitHub Settings → Secrets and variables → Actions.`
+      : '';
   const nowStr = formatWibNow();
   const tasks: Array<Promise<void>> = [];
 
@@ -86,12 +97,12 @@ async function notifyResults(results: HoYoCheckInResult[]): Promise<void> {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username: 'HoYoLAB Auto Check-In',
+          username: 'Auto Daily Check-In',
           embeds: [
             {
               title: hasFailure
-                ? '⚠️ Laporan Auto Daily Check-In HoYoLAB'
-                : '🎁 Auto Daily Check-In HoYoLAB Selesai',
+                ? '⚠️ Laporan Auto Daily Check-In'
+                : '🎁 Auto Daily Check-In Selesai',
               description: lines.join('\n'),
               url: appUrl || undefined,
               color: hasAuthError ? 0xef4444 : hasFailure ? 0xf59e0b : 0x10b981,
@@ -108,7 +119,7 @@ async function notifyResults(results: HoYoCheckInResult[]): Promise<void> {
 
   if (telegramToken && telegramChatId) {
     const lines = [
-      `<b>${hasFailure ? '⚠️ Laporan Auto Daily Check-In HoYoLAB' : '🎁 Auto Daily Check-In HoYoLAB Selesai'}</b>`,
+      `<b>${hasFailure ? '⚠️ Laporan Auto Daily Check-In' : '🎁 Auto Daily Check-In Selesai'}</b>`,
       `<i>${escapeHtml(nowStr)}</i>`,
       '',
       ...results.map(
@@ -153,9 +164,13 @@ async function main() {
   const afterWibHour = parseAfterWibHourArg(process.argv);
   const isManualDispatch = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
   const cookie = process.env.HOYOLAB_COOKIE?.trim();
+  const skportToken = process.env.SKPORT_ACCOUNT_TOKEN?.trim();
+  const skportGameRole = process.env.SKPORT_GAME_ROLE?.trim();
 
-  if (!cookie) {
-    console.log('⚙️ HOYOLAB_COOKIE belum diset di environment. Melewati Auto Check-In.');
+  if (!cookie && !skportToken) {
+    console.log(
+      '⚙️ HOYOLAB_COOKIE & SKPORT_ACCOUNT_TOKEN belum diset di environment. Melewati Auto Check-In.'
+    );
     return;
   }
 
@@ -170,12 +185,30 @@ async function main() {
   }
 
   if (dryRun) {
-    console.log('🧪 [DRY RUN] HOYOLAB_COOKIE terdeteksi. Siap menjalankan Check-In untuk Genshin Impact & Honkai: Star Rail.');
+    const targets: string[] = [];
+    if (cookie) targets.push('Genshin Impact', 'Honkai: Star Rail');
+    if (skportToken) targets.push('Arknights: Endfield');
+    console.log(
+      `🧪 [DRY RUN] Kredensial terdeteksi. Siap menjalankan Check-In untuk: ${targets.join(', ')}.`
+    );
     return;
   }
 
-  console.log(`🚀 Menjalankan HoYoLAB Auto Daily Check-In (${formatWibNow()})...`);
-  const results = await claimAllHoYoDailyCheckIn({ cookie });
+  console.log(`🚀 Menjalankan Auto Daily Check-In (${formatWibNow()})...`);
+  const tasks: Array<Promise<HoYoCheckInResult[]>> = [];
+  if (cookie) {
+    tasks.push(claimAllHoYoDailyCheckIn({ cookie }));
+  }
+  if (skportToken) {
+    tasks.push(
+      claimEndfieldDailyCheckIn({
+        accountToken: skportToken,
+        gameRole: skportGameRole,
+      }).then((r) => [r])
+    );
+  }
+
+  const results = (await Promise.all(tasks)).flat();
 
   for (const r of results) {
     console.log(`   ${statusIcon(r.status)} [${r.gameLabel}] ${r.message}`);
@@ -189,13 +222,14 @@ async function main() {
     await notifyResults(results);
   }
 
-  const authFailed = results.every((r) => r.status === 'auth_error');
+  const authFailed =
+    results.length > 0 && results.every((r) => r.status === 'auth_error');
   if (authFailed) {
     process.exitCode = 1;
   }
 }
 
 main().catch((err) => {
-  console.error('[HoYo Check-In] Fatal error:', err);
+  console.error('[Daily Check-In] Fatal error:', err);
   process.exit(1);
 });
