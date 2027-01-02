@@ -116,7 +116,7 @@ export function DailyResetPanel({
     return (
       <div
         key={gameId}
-        className="flex flex-col justify-between gap-2 rounded-xl border border-slate-800/80 bg-[#151a26] p-3"
+        className="flex flex-col gap-2.5 rounded-xl border border-slate-800/80 bg-[#151a26] p-3"
       >
         <div className="flex items-center justify-between gap-2">
           <span
