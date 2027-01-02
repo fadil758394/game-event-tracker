@@ -365,151 +365,132 @@ export function DailyResetPanel({
         </div>
       )}
 
-      {expanded && (
-        <div className="mt-4 grid grid-cols-1 gap-4 border-t border-slate-800/80 pt-4 md:grid-cols-2">
-          {/* Daily Tasks */}
-          <div>
-            <div className="mb-2.5 flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-sky-300">
-                Harian • Reset 03:00 WIB
-              </h3>
-              <span className="font-mono text-[11px] text-slate-400">
-                {dailyDoneCount}/{dailyTasks.length} selesai
+      {expanded && (() => {
+        const renderTaskButton = (
+          task: (typeof visibleTasks)[number],
+          cadence: 'daily' | 'weekly'
+        ) => {
+          const game = GAMES[task.gameId];
+          const done = isTaskDone(task.id, cadence);
+          const apiSynced = isTaskApiSynced(task.gameId, cadence);
+          return (
+            <button
+              key={task.id}
+              type="button"
+              onClick={() => onToggleTask(task.id, done)}
+              className={`flex h-full w-full items-start gap-3 rounded-xl border p-3 text-left transition ${
+                done
+                  ? 'border-emerald-500/30 bg-emerald-500/[0.07] opacity-75'
+                  : 'border-slate-800/90 bg-[#171c29] hover:border-slate-700'
+              }`}
+            >
+              <span
+                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                  done
+                    ? 'border-emerald-500 bg-emerald-500 text-slate-950'
+                    : 'border-slate-600 bg-slate-900 text-transparent'
+                }`}
+              >
+                <Check className="h-3.5 w-3.5 stroke-[3]" />
               </span>
-            </div>
-            <div className="space-y-2">
-              {dailyTasks.map((task) => {
-                const game = GAMES[task.gameId];
-                const done = isTaskDone(task.id, 'daily');
-                const apiSynced = isTaskApiSynced(task.gameId, 'daily');
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    onClick={() => onToggleTask(task.id, done)}
-                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition ${
-                      done
-                        ? 'border-emerald-500/30 bg-emerald-500/[0.07] opacity-75'
-                        : 'border-slate-800/90 bg-[#171c29] hover:border-slate-700'
-                    }`}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
                   >
                     <span
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-                        done
-                          ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                          : 'border-slate-600 bg-slate-900 text-transparent'
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`}
+                    />
+                    {game.shortName}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold ${
+                      done ? 'text-slate-400 line-through' : 'text-slate-100'
+                    }`}
+                  >
+                    {task.label}
+                  </span>
+                  {apiSynced && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                      <Sparkles className="h-2.5 w-2.5" />
+                      Sinkron
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`}
-                          />
-                          {game.shortName}
-                        </span>
-                        <span
-                          className={`text-xs font-semibold ${
-                            done
-                              ? 'text-slate-400 line-through'
-                              : 'text-slate-100'
-                          }`}
-                        >
-                          {task.label}
-                        </span>
-                        {apiSynced && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                            <Sparkles className="h-2.5 w-2.5" />
-                            Sinkron
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-[11px] text-slate-400">
-                        {task.hint}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                  )}
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">{task.hint}</p>
+              </div>
+            </button>
+          );
+        };
 
-          {/* Weekly Tasks */}
-          <div>
-            <div className="mb-2.5 flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-purple-300">
-                Mingguan • Reset Senin 03:00 WIB
-              </h3>
-              <span className="font-mono text-[11px] text-slate-400">
-                {weeklyDoneCount}/{weeklyTasks.length} selesai
-              </span>
+        return (
+          <div className="mt-4 border-t border-slate-800/80 pt-4">
+            {/* Mobile: grouped Daily then Weekly */}
+            <div className="grid grid-cols-1 gap-4 md:hidden">
+              <div>
+                <div className="mb-2.5 flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                    Harian • Reset 03:00 WIB
+                  </h3>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {dailyDoneCount}/{dailyTasks.length} selesai
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {dailyTasks.map((task) => renderTaskButton(task, 'daily'))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2.5 flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-purple-300">
+                    Mingguan • Reset Senin 03:00 WIB
+                  </h3>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {weeklyDoneCount}/{weeklyTasks.length} selesai
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {weeklyTasks.map((task) => renderTaskButton(task, 'weekly'))}
+                </div>
+              </div>
             </div>
-            <div className="space-y-2">
-              {weeklyTasks.map((task) => {
-                const game = GAMES[task.gameId];
-                const done = isTaskDone(task.id, 'weekly');
-                const apiSynced = isTaskApiSynced(task.gameId, 'weekly');
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    onClick={() => onToggleTask(task.id, done)}
-                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition ${
-                      done
-                        ? 'border-emerald-500/30 bg-emerald-500/[0.07] opacity-75'
-                        : 'border-slate-800/90 bg-[#171c29] hover:border-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-                        done
-                          ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                          : 'border-slate-600 bg-slate-900 text-transparent'
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5 stroke-[3]" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${game.badgeClass}`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${game.dotClass}`}
-                          />
-                          {game.shortName}
-                        </span>
-                        <span
-                          className={`text-xs font-semibold ${
-                            done
-                              ? 'text-slate-400 line-through'
-                              : 'text-slate-100'
-                          }`}
-                        >
-                          {task.label}
-                        </span>
-                        {apiSynced && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                            <Sparkles className="h-2.5 w-2.5" />
-                            Sinkron
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-[11px] text-slate-400">
-                        {task.hint}
-                      </p>
-                    </div>
-                  </button>
-                );
+
+            {/* Desktop: paired rows per game so Daily & Weekly cards stay aligned */}
+            <div className="hidden md:grid md:grid-cols-2 md:gap-x-4 md:gap-y-2">
+              <div className="mb-0.5 flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                  Harian • Reset 03:00 WIB
+                </h3>
+                <span className="font-mono text-[11px] text-slate-400">
+                  {dailyDoneCount}/{dailyTasks.length} selesai
+                </span>
+              </div>
+              <div className="mb-0.5 flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-purple-300">
+                  Mingguan • Reset Senin 03:00 WIB
+                </h3>
+                <span className="font-mono text-[11px] text-slate-400">
+                  {weeklyDoneCount}/{weeklyTasks.length} selesai
+                </span>
+              </div>
+
+              {visibleGameIds.flatMap((gameId) => {
+                const daily = dailyTasks.find((t) => t.gameId === gameId);
+                const weekly = weeklyTasks.find((t) => t.gameId === gameId);
+                return [
+                  <div key={`${gameId}-daily`} className="h-full">
+                    {daily ? renderTaskButton(daily, 'daily') : null}
+                  </div>,
+                  <div key={`${gameId}-weekly`} className="h-full">
+                    {weekly ? renderTaskButton(weekly, 'weekly') : null}
+                  </div>,
+                ];
               })}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </section>
   );
 }
